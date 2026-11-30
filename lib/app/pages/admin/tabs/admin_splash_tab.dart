@@ -213,7 +213,11 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
   /// 没有的键就不提交，避免像 recharge_on 那样被静默写成 0。
   Map<String, dynamic> _rawCfg = const {};
 
-  Future<void> _load() async {
+  /// 拉取配置回填表单。
+  ///
+  /// [silent] 为 true 时不弹错误提示、不动 [_inited] —— 保存后的回读走这条，
+  /// 否则回读失败会先弹一条红字错误，紧接着又被「保存成功」盖掉，自相矛盾。
+  Future<void> _load({bool silent = false}) async {
     try {
       final d = await _svc.splash();
       // 支付配置走 config 接口（与开屏配置分属不同接口）
@@ -376,6 +380,8 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
       });
     } catch (e) {
       if (mounted) setState(() => _loading = false);
+      // 回读场景把异常抛回去，由 _save 统一决定说什么
+      if (silent) rethrow;
       ToastUtil.error(ErrText.of(e));
     }
   }
@@ -474,60 +480,38 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
   );
 
   /// 保存校验结果提示
-  void _reportVerify(Map<String, dynamic> r) {
-    if (r['verified'] == true) {
-      ToastUtil.success('已保存（校验通过）');
-      return;
-    }
-    final missed = ((r['missed'] as List?) ?? []).map((e) => '$e').toList();
-    final n = (r['missed_count'] as num?)?.toInt() ?? missed.length;
-    Get.dialog<void>(
-      AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Row(
-          children: [
-            const Icon(Lz.alertTriangle, color: C.warning, size: 20),
-            const SizedBox(width: 8),
-            const Text('有字段未生效', style: TextStyle(fontSize: 16)),
-          ],
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '共 $n 个字段没有写进服务器，可能是后台白名单未包含这些字段。',
-                style: const TextStyle(fontSize: 13, height: 1.6),
-              ),
-              if (missed.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: context.isDark
-                        ? Colors.black26
-                        : const Color(0xFFF5F7FC),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: SelectableText(
-                    missed.join('\n'),
-                    style: const TextStyle(fontSize: 11, height: 1.6),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Get.back(), child: const Text('知道了')),
-        ],
-      ),
-    );
+  /// 解析服务端保存后的校验结果，返回「没写进去的字段」描述列表。
+  ///
+  /// ★ 1130 修：原来读的是 `r['verified']` / `r['missed']`，但 saveSplash 返回的是
+  ///   整包 `{code, data:{verified, missed, missed_count}}`，真值都在 `data` 里 ——
+  ///   于是 `r['verified']` 恒为 null，这条告警永远不会弹，等于死代码。
+  ///   现在先拆包再判断；老服务端若把字段放在顶层（没有 data 层），也能兼容。
+  ///
+  /// 另外不再在这里自己弹窗 —— 保存流程要给出**一个**结论，弹窗由 _save 统一决定，
+  /// 否则会出现「先弹未生效、再弹保存成功」的错乱。
+  List<String> _parseVerify(Map<String, dynamic> r) {
+    final inner = r['data'];
+    final m = inner is Map ? Map<String, dynamic>.from(inner) : r;
+    final missed = ((m['missed'] as List?) ?? const [])
+        .map((e) => '$e')
+        .where((e) => e.trim().isNotEmpty)
+        .toList();
+    final n = (m['missed_count'] as num?)?.toInt() ?? missed.length;
+    // 顶层没有 verified 字段时，用 missed_count 推断
+    final verified = m['verified'] == true;
+    if (verified || n <= 0) return const [];
+    if (missed.isNotEmpty) return missed;
+    return ['共 $n 个字段未写入服务器（服务端未返回明细）'];
   }
 
+
   Future<void> _save() async {
+    // ★ 1130：保存流程统一在这里给结论。原来是「各处自己弹 toast」，
+    //   结果网络抖动时会先弹红字错误、再弹「保存成功」，管理员根本不知道该信哪个。
+    var saved = false;
+    var reviewFailed = false;
+    var savedCount = 0;
+    final missed = <String>[];
     try {
       final splashPayload = {
         'splash_enable': splashEnable ? 1 : 0,
@@ -539,7 +523,8 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
         'splash_url': urlCtrl.text.trim(),
         'splash_title': titleCtrl.text.trim(),
         'splash_desc': descCtrl.text.trim(),
-        'notice_enable': noticeEnable ? 1 : 0,
+        'notice_enable':
+            AdminFlags.flagOf(_rawCfg, 'notice_enable', noticeEnable),
         'notice_title': noticeTitleCtrl.text.trim(),
         'notice_content': noticeContentCtrl.text,
         'notice_force': noticeForce ? 1 : 0,
@@ -554,7 +539,8 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
       // ★★ 1020：保存后自动校验 —— 服务端会读回文件比对，
       //   有字段没写进去就立刻提示，不再出现「保存完又变回去」而无人知道。
       final vr = await _svc.saveSplash(splashPayload);
-      _reportVerify(vr);
+      saved = true; // 提交成功（哪怕有字段没落库，也算提交成功了）
+      missed.addAll(_parseVerify(vr));
       // 支付配置（pay_key 留空表示不修改）
       final cfgPayload = {
         'pay_enabled': payEnable ? 1 : 0,
@@ -722,30 +708,10 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
                   ].contains(k),
                 )
                 .length;
-            if (bad.isEmpty) {
-              ToastUtil.success('已保存 $sentCount 项，回读核对全部一致 ✓（App 端约 10 秒后生效）');
-            }
+            // 结论统一在 _save 末尾给，这里只记数
+            savedCount = sentCount;
           }
-          if (bad.isNotEmpty && mounted) {
-            showDialog<void>(
-              context: context,
-              builder: (c) => AlertDialog(
-                title: const Text('有字段没保存成功'),
-                content: SingleChildScrollView(
-                  child: SelectableText(
-                    bad.join('\n\n'),
-                    style: const TextStyle(fontSize: 12.5, height: 1.5),
-                  ),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(c),
-                    child: const Text('知道了'),
-                  ),
-                ],
-              ),
-            );
-          }
+          missed.addAll(bad);
         } catch (_) {}
 
         // ★ 1015：后台模板/主题等即时生效（与「界面」Tab 行为对齐）
@@ -758,16 +724,83 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
         // 会在下次保存时被输入框里的陈旧值静默覆盖——「改了又变回去」的结构性根源。
         if (mounted) {
           try {
-            await _load();
-          } catch (_) {}
+            await _load(silent: true);
+          } catch (_) {
+            reviewFailed = true;
+          }
         }
-      } catch (_) {}
-      if (mounted) {
-        ToastUtil.success('保存成功，App 下次启动生效');
+      } catch (_) {
+        // 回读段整体失败（网络抖动）：保存本身成功了，只是核对不了
+        reviewFailed = true;
       }
+      if (!mounted) return;
+      _concludeSave(
+        saved: saved,
+        missed: missed,
+        reviewFailed: reviewFailed,
+        sentCount: savedCount,
+      );
     } catch (e) {
-      ToastUtil.error(ErrText.of(e));
+      if (mounted) ToastUtil.error(ErrText.of(e));
     }
+  }
+
+  /// 保存的**唯一**结论出口。三种情况互斥，不会再出现「错误 + 成功」两条提示。
+  void _concludeSave({
+    required bool saved,
+    required List<String> missed,
+    required bool reviewFailed,
+    required int sentCount,
+  }) {
+    if (!saved) {
+      ToastUtil.error('保存失败，服务器没有收到改动');
+      return;
+    }
+    if (missed.isNotEmpty) {
+      _showMissedDialog(missed);
+      return;
+    }
+    if (reviewFailed) {
+      ToastUtil.info('已提交保存，但回读校验没成功（网络问题），请下拉刷新确认');
+      return;
+    }
+    ToastUtil.success(
+      sentCount > 0
+          ? '已保存 $sentCount 项，回读核对一致 ✓（App 端约 10 秒后生效）'
+          : '保存成功（App 端约 10 秒后生效）',
+    );
+  }
+
+  /// 有字段没落库时弹窗列出明细（比 Toast 方便逐条核对）。
+  void _showMissedDialog(List<String> missed) {
+    showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: const [
+            Icon(Lz.alertTriangle, color: C.warning, size: 20),
+            SizedBox(width: 8),
+            Expanded(child: Text('部分字段未生效', style: TextStyle(fontSize: 16))),
+          ],
+        ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              missed.join('\n\n'),
+              style: const TextStyle(fontSize: 12.5, height: 1.5),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
