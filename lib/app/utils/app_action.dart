@@ -85,11 +85,21 @@ class AppAction {
   ///     · 点击立刻有 loading
   ///     · 无论成功/失败/异常，loading 一定被关掉
   ///     · 失败自动 Toast 人话错误
+  /// ★ 1130：加了防重入。原来连点两下会发两次请求（删除/提交都是幂等性不明），
+  ///   而且两个请求的 finally 会先后把 loading 关掉 —— 后一个还在跑，遮罩已经没了。
+  ///   [_actRunning] 用计数而不是布尔：只挡「同一个操作重入」，不挡并发的其它操作。
+  static int _actRunning = 0;
+
+  /// 是否有 [act] 正在执行（删除/提交类）
+  static bool get actBusy => _actRunning > 0;
+
   static Future<bool> act(
     Future<void> Function() action, {
     String loading = '处理中…',
     String? success,
   }) async {
+    if (_actRunning > 0) return false;
+    _actRunning++;
     showLoading(loading);
     try {
       await action();
@@ -99,8 +109,85 @@ class AppAction {
       ToastUtil.error(ErrText.of(e));
       return false;
     } finally {
-      hideLoading();
+      _actRunning--;
+      if (_actRunning == 0) hideLoading();
     }
+  }
+
+  /// 危险操作前的二次确认（删除、清空、踢出……）。
+  ///
+  /// ★ 1130：后台里同一件事有三种写法（有的有确认、有的点了就删），
+  ///   这里收成一个，全部后台页统一用。
+  ///
+  /// 返回 true = 用户确认。没有可用的 context / 用户取消都返回 false。
+  static Future<bool> confirm(
+    String title,
+    String message, {
+    String okText = '删除',
+    String cancelText = '取消',
+    bool danger = true,
+  }) async {
+    final ctx = Get.context;
+    if (ctx == null) return false;
+    final ok = await showDialog<bool>(
+      context: ctx,
+      builder: (c) => AppDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: [
+            Icon(
+              danger ? Lz.alertCircle : Lz.info,
+              color: danger ? C.danger : C.brand,
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          message,
+          style: const TextStyle(fontSize: 13, height: 1.6),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(cancelText),
+          ),
+          FilledButton(
+            style: danger
+                ? FilledButton.styleFrom(backgroundColor: C.danger)
+                : null,
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(okText),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  /// 删除类操作的固定流程：确认 → 执行 → 成功才刷新。
+  ///
+  /// 失败不刷新 —— 服务器还删着呢，刷新了反而让人以为删掉了。
+  static Future<bool> confirmRemove(
+    String what,
+    Future<void> Function() action, {
+    String message = '删除后无法恢复，确定继续吗？',
+    VoidCallback? onDone,
+  }) async {
+    final go = await confirm('删除$what', message);
+    if (!go) return false;
+    final ok = await act(action, loading: '删除中…', success: '已删除');
+    if (ok) onDone?.call();
+    return ok;
   }
 
   /// 手动控制（复杂场景）

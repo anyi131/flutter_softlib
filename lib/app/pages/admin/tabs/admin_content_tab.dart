@@ -212,13 +212,11 @@ class _AdminContentTabState extends State<AdminContentTab>
                       color: C.danger,
                     ),
                     onPressed: () async {
-                      await AppAction.act(
-                        () =>
-                            _svc.deleteReview(int.tryParse('${r['id']}') ?? 0),
-                        loading: '删除中…',
-                        success: '已删除',
+                      await AppAction.confirmRemove(
+                        '评价',
+                        () => _svc.deleteReview(int.tryParse('${r['id']}') ?? 0),
+                        onDone: _load,
                       );
-                      _load();
                     },
                   ),
                 ],
@@ -288,12 +286,11 @@ class _AdminContentTabState extends State<AdminContentTab>
                     color: C.danger,
                   ),
                   onPressed: () async {
-                    await AppAction.act(
+                    await AppAction.confirmRemove(
+                      '分类',
                       () => _svc.deleteCat(int.tryParse('${c['id']}') ?? 0),
-                      loading: '删除中…',
-                      success: '已删除',
+                      onDone: _load,
                     );
-                    _load();
                   },
                 ),
               ],
@@ -405,13 +402,11 @@ class _AdminContentTabState extends State<AdminContentTab>
                     color: C.danger,
                   ),
                   onPressed: () async {
-                    await AppAction.act(
-                      () =>
-                          _svc.deleteCarousel(int.tryParse('${c['id']}') ?? 0),
-                      loading: '删除中…',
-                      success: '已删除',
+                    await AppAction.confirmRemove(
+                      '轮播',
+                      () => _svc.deleteCarousel(int.tryParse('${c['id']}') ?? 0),
+                      onDone: _load,
                     );
-                    _load();
                   },
                 ),
               ],
@@ -633,12 +628,11 @@ class _AdminContentTabState extends State<AdminContentTab>
           IconButton(
             icon: const Icon(Lz.trash2, size: 19, color: C.danger),
             onPressed: () async {
-              await AppAction.act(
+              await AppAction.confirmRemove(
+                '举报记录',
                 () => _svc.deleteReport(int.tryParse('${r['id']}') ?? 0),
-                loading: '删除中…',
-                success: '已删除',
+                onDone: _load,
               );
-              _load();
             },
           ),
         ],
@@ -854,12 +848,11 @@ class _AdminContentTabState extends State<AdminContentTab>
                     color: C.danger,
                   ),
                   onPressed: () async {
-                    await AppAction.act(
+                    await AppAction.confirmRemove(
+                      '数据源',
                       () => _svc.deleteSource(int.tryParse('${s['id']}') ?? 0),
-                      loading: '删除中…',
-                      success: '已删除',
+                      onDone: _load,
                     );
-                    _load();
                   },
                 ),
               ],
@@ -1190,13 +1183,11 @@ class _AdminContentTabState extends State<AdminContentTab>
                     color: C.danger,
                   ),
                   onPressed: () async {
-                    await AppAction.act(
-                      () =>
-                          _svc.deleteReferral(int.tryParse('${r['id']}') ?? 0),
-                      loading: '删除中…',
-                      success: '已删除',
+                    await AppAction.confirmRemove(
+                      '推荐位',
+                      () => _svc.deleteReferral(int.tryParse('${r['id']}') ?? 0),
+                      onDone: _load,
                     );
-                    _load();
                   },
                 ),
               ],
@@ -1406,12 +1397,11 @@ class _AdminContentTabState extends State<AdminContentTab>
                     color: C.danger,
                   ),
                   onPressed: () async {
-                    await AppAction.act(
+                    await AppAction.confirmRemove(
+                      '版本',
                       () => _svc.deleteVersion(int.tryParse('${v['id']}') ?? 0),
-                      loading: '删除中…',
-                      success: '已删除',
+                      onDone: _load,
                     );
-                    _load();
                   },
                 ),
               ],
@@ -1570,12 +1560,11 @@ class _AdminContentTabState extends State<AdminContentTab>
                     color: C.danger,
                   ),
                   onPressed: () async {
-                    await AppAction.act(
+                    await AppAction.confirmRemove(
+                      '卡密',
                       () => _svc.deleteCard(int.tryParse('${c['id']}') ?? 0),
-                      loading: '删除中…',
-                      success: '已删除',
+                      onDone: _load,
                     );
-                    _load();
                   },
                 ),
               ],

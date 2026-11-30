@@ -454,9 +454,12 @@ class _AdminToolsTabState extends State<AdminToolsTab>
               _miniBtn('编辑', Lz.pencil, () => _editTool(t)),
               const Spacer(),
               _miniBtn('删除', Lz.trash2, () async {
-                await _svc.deleteJzsTool(_int(t['id']));
-                ToastUtil.success('已删除');
-                _load();
+                await AppAction.confirmRemove(
+                  '工具',
+                  () => _svc.deleteJzsTool(_int(t['id'])),
+                  message: '删除后无法恢复，确定要删除这个工具吗？',
+                  onDone: _load,
+                );
               }, danger: true),
             ],
           ),
@@ -622,9 +625,12 @@ class _AdminToolsTabState extends State<AdminToolsTab>
               _miniBtn('编辑', Lz.pencil, () => _editCat(c)),
               const Spacer(),
               _miniBtn('删除', Lz.trash2, () async {
-                await _svc.deleteJzsCat(_int(c['id']));
-                ToastUtil.success('已删除分类及其工具');
-                _load();
+                await AppAction.confirmRemove(
+                  '分类',
+                  () => _svc.deleteJzsCat(_int(c['id'])),
+                  message: '删除后无法恢复，该分类下的工具也会一起删掉。\n\n确定继续吗？',
+                  onDone: _load,
+                );
               }, danger: true),
             ],
           ),
