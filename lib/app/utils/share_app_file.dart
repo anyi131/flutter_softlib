@@ -37,6 +37,10 @@ class ShareAppFile {
   static Future<bool> share({
     required String text,
     String? subject,
+    /// 分享出去的 APK 文件名（不含扩展名）。传后台配置的软件名，
+    /// 接收方在微信/QQ 里看到的就是「安逸软件汇-3.11.12.apk」而不是
+    /// 「com.soft.anyi-3.11.12.apk」。留空则用包名。
+    String? shareName,
     Rect? origin,
   }) async {
     if (!Platform.isAndroid) return false;
@@ -44,7 +48,7 @@ class ShareAppFile {
     if (_busy) return true;
     _busy = true;
     try {
-      final apk = await findSelfApk();
+      final apk = await findSelfApk(shareName: shareName);
       if (apk == null) return false;
       await SharePlus.instance.share(
         ShareParams(
@@ -71,7 +75,7 @@ class ShareAppFile {
   /// 找到本应用安装包（必要时复制到缓存目录），返回可分享的文件。
   ///
   /// 找不到返回 null —— 调用方据此决定是否退回文字分享。
-  static Future<File?> findSelfApk() async {
+  static Future<File?> findSelfApk({String? shareName}) async {
     final info = await PackageInfo.fromPlatform();
     final pkg = info.packageName;
     if (pkg.isEmpty) return null;
@@ -82,7 +86,7 @@ class ShareAppFile {
 
     // 已经在缓存里且大小一致 → 直接复用，别每次都拷几十兆
     final cache = Directory('${Directory.systemTemp.path}/share_apk');
-    final target = File('${cache.path}/$pkg-$version.apk');
+    final target = File('${cache.path}/${_fileName(pkg, version, shareName)}');
     try {
       if (target.existsSync() && target.lengthSync() == src.lengthSync()) {
         return target;
@@ -97,8 +101,11 @@ class ShareAppFile {
       }
     }
 
-    // 源文件本身就在可读目录（共享存储）时，能直接分享就不复制
-    if (!_needsCopy(src.path)) return src;
+    // 源文件在可读目录（共享存储）时本来可以不复制，但那样文件名就是
+    // softlib_update_1792xxx.apk，收件方看不懂。传了 shareName 就复制一份
+    // 改成「安逸软件汇-3.11.12.apk」—— 同一存储卷内的拷贝，很快。
+    // 缓存命中时上面的大小比对已提前返回。
+    if (!_needsCopy(src.path) && shareName == null) return src;
 
     try {
       await src.copy(target.path);
@@ -107,6 +114,21 @@ class ShareAppFile {
       debugPrint('[share] 拷贝安装包失败: $e');
       return null;
     }
+  }
+
+  /// 分享出去的 APK 文件名。
+  ///
+  /// 优先用后台配的软件名（「安逸软件汇-3.11.12.apk」），接收方一眼看得懂；
+  /// 没配或名字里有非法字符时退回包名（「com.soft.anyi-3.11.12.apk」）。
+  static String _fileName(String pkg, String version, String? shareName) {
+    final raw = (shareName ?? '').trim();
+    // 去掉文件系统不认的字符，并压缩连续空白
+    final safe = raw
+        .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final stem = safe.isEmpty ? pkg : safe;
+    return version.isEmpty ? '$stem.apk' : '$stem-$version.apk';
   }
 
   /// `/data/app` 下的文件别的应用读不到，必须复制；共享存储的可直接用。

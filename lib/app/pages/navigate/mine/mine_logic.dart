@@ -1356,7 +1356,11 @@ class MineLogic extends GetxController {
 
       // 先试 APK 本体。成功就结束 —— 分享面板里已经是安装包了，
       // 再塞一张分享图只会让接收方多收一个没用的附件。
-      final withApk = await ShareAppFile.share(text: text, subject: name);
+      final withApk = await ShareAppFile.share(
+        text: text,
+        subject: name,
+        shareName: name,
+      );
       if (withApk) return;
 
       // 拿不到安装包：退回「分享图 + 文字」，图也没有就纯文字。

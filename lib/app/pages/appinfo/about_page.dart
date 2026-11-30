@@ -844,6 +844,7 @@ class _AboutPageState extends State<AboutPage> {
       final withApk = await ShareAppFile.share(
         text: text.toString().trim(),
         subject: name,
+        shareName: name,
         origin: origin,
       );
       if (withApk) return;
