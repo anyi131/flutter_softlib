@@ -81,12 +81,14 @@ class JicunDownloadController extends GetxController {
     final title =
         (result.title.isNotEmpty
                 ? result.title
-                : (result.desc.isNotEmpty ? result.desc : '即存媒体'))
+                : (result.desc.isNotEmpty
+                      ? result.desc
+                      : '${JicunSettings.instance.tabName}媒体'))
             .replaceAll(RegExp(r'\s+'), ' ')
             .trim();
     final task = JicunTask(
       id: 'jicun_${DateTime.now().microsecondsSinceEpoch}_${_seq++}',
-      title: title.isEmpty ? '即存媒体' : title,
+      title: title.isEmpty ? '${JicunSettings.instance.tabName}媒体' : title,
       platform: result.platform,
       items: items,
     );

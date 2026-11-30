@@ -9,6 +9,7 @@ import '../../design/adaptive.dart';
 import '../../design/kit.dart';
 import '../../design/ui.dart';
 import '../jicun_prefs.dart';
+import '../jicun_config.dart';
 import '../../design/lucide.dart';
 
 /// 「存储位置」二级页。
@@ -109,7 +110,7 @@ class _JicunStoragePageState extends State<JicunStoragePage> {
                     ),
                     children: [
                       Text(
-                        '自定义即存下载时的文件夹名称。',
+                        '自定义${JicunSettings.instance.tabName}下载时的文件夹名称。',
                         style: TextStyle(
                           fontSize: 12.5,
                           height: 1.5,

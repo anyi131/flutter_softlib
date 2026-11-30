@@ -10,6 +10,7 @@ import '../../design/adaptive.dart';
 import '../../design/kit.dart';
 import '../../design/ui.dart';
 import '../jicun_prefs.dart';
+import '../jicun_config.dart';
 import 'jicun_auto_paste_page.dart';
 import 'jicun_notify_page.dart';
 import 'jicun_storage_page.dart';
@@ -83,7 +84,7 @@ class JicunSettingsPage extends StatelessWidget {
           ),
           Center(
             child: Text(
-              '即存设置',
+              '${JicunSettings.instance.tabName}设置',
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w800,

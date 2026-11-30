@@ -17,6 +17,7 @@ import '../../design/kit.dart';
 import '../../design/ui.dart';
 import '../../utils/toast_util.dart';
 import '../jicun_history_store.dart';
+import '../jicun_config.dart';
 import '../../design/lucide.dart';
 
 class JicunHistoryPage extends StatefulWidget {
@@ -190,7 +191,7 @@ class _JicunHistoryPageState extends State<JicunHistoryPage> {
                 : EmptyState(
                     icon: Lz.history,
                     text: '还没有解析记录',
-                    hint: '去「即存」Tab 解析一条分享链接吧',
+                    hint: '去「${JicunSettings.instance.tabName}」Tab 解析一条分享链接吧',
                   ))
           : RefreshIndicator(
               onRefresh: _load,

@@ -179,6 +179,10 @@ class JicunSettings extends GetxController {
   String get saveDirName =>
       _cfg.saveDirName.isEmpty ? '安逸软件汇' : _cfg.saveDirName;
 
+  /// Tab 名（后台 tab_name）。界面里凡是提到这个功能名字的文案都走它 ——
+  /// 后台把「即存」改成别的名字，各处文案要跟着变，不能各写各的死字符串。
+  String get tabName => _cfg.tabName.trim().isEmpty ? '即存' : _cfg.tabName.trim();
+
   /// 配置版本号:每次刷新 +1,UI 可监听。
   final RxInt version = 0.obs;
 

@@ -9,6 +9,7 @@ import '../../design/adaptive.dart';
 import '../../design/kit.dart';
 import '../../design/ui.dart';
 import '../jicun_prefs.dart';
+import '../jicun_config.dart';
 import '../../design/lucide.dart';
 
 /// 「自动粘贴」二级页。
@@ -80,7 +81,7 @@ class _JicunAutoPastePageState extends State<JicunAutoPastePage> {
                                 6,
                               ),
                               title: Text(
-                                '进入即存页自动解析剪贴板链接',
+                                '进入${JicunSettings.instance.tabName}页自动解析剪贴板链接',
                                 style: TextStyle(
                                   fontSize: 14.5,
                                   fontWeight: FontWeight.w700,
@@ -90,7 +91,7 @@ class _JicunAutoPastePageState extends State<JicunAutoPastePage> {
                               subtitle: Padding(
                                 padding: const EdgeInsets.only(top: 5),
                                 child: Text(
-                                  '打开后，进入即存页时自动读取剪贴板里的链接并解析。\n'
+                                  '打开后，进入${JicunSettings.instance.tabName}页时自动读取剪贴板里的链接并解析。\n'
                                   '只在你打开页面时读取一次，不会后台上传。',
                                   style: TextStyle(
                                     fontSize: 12,
