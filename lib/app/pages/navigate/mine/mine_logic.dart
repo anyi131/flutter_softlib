@@ -1323,8 +1323,15 @@ class MineLogic extends GetxController {
     }
   }
 
-  /// ★ 1014 需求3：分享本软件（文案后台可配，没配则用关于信息兜底）
+  /// 分享本体：把这个 App 的安装包本身发给朋友。
+  ///
+  /// ★ 1014：文案后台可配（share_title / share_desc / share_url / share_image）
+  /// ★ 1130：真正分享的是 APK 文件，文字只是附言。以前这里只发一段文字，
+  ///   用户以为是发安装包，点开分享面板却只有几句话。
+  ///
+  /// 拿不到安装包（非 Android / ROM 限制）才退回文字分享，保证点了总有反应。
   Future<void> shareApp() async {
+    if (ShareAppFile.busy) return;
     try {
       final cfg =
           SoftService.instance.cachedConfig ??
@@ -1346,44 +1353,58 @@ class MineLogic extends GetxController {
       final myCode = _userService.user?.inviteCode ?? '';
       if (myCode.isNotEmpty) buf.writeln('邀请码：$myCode');
       final text = buf.toString().trim();
-      // 后台配了分享图就带着图分享（图下载失败自动退回纯文字）
+
+      // 先试 APK 本体。成功就结束 —— 分享面板里已经是安装包了，
+      // 再塞一张分享图只会让接收方多收一个没用的附件。
+      final withApk = await ShareAppFile.share(text: text, subject: name);
+      if (withApk) return;
+
+      // 拿不到安装包：退回「分享图 + 文字」，图也没有就纯文字。
       final img = (cfg?.shareImage ?? '').trim();
       if (img.isNotEmpty) {
-        try {
-          final target = File(
-            '${Directory.systemTemp.path}/softlib_share_'
-            '${DateTime.now().millisecondsSinceEpoch}.jpg',
-          );
-          final cli = HttpClient();
-          final resp = await (await cli.getUrl(Uri.parse(img))).close();
-          final bytes = await resp.fold<List<int>>(
-            <int>[],
-            (a, b) => a..addAll(b),
-          );
-          cli.close();
-          if (bytes.isNotEmpty) {
-            await target.writeAsBytes(bytes, flush: true);
-            await Share.shareXFiles(
-              [XFile(target.path)],
+        final file = await _downloadShareImage(img);
+        if (file != null) {
+          await SharePlus.instance.share(
+            ShareParams(
+              files: [XFile(file.path)],
               text: text,
               subject: name,
-            );
-            return;
-          }
-        } catch (_) {
-          // 忽略，走下面的纯文字分享
+            ),
+          );
+          return;
         }
       }
-      // ★ 1130：分享本体 = 直接把 APK 作为附件分享，文字只做附言。
-      //   没找到安装包再退回纯文字。
-      final withApk = await ShareAppFile.share(text: text, subject: name);
-      if (!withApk) {
-        await SharePlus.instance.share(
-          ShareParams(text: text, subject: name),
-        );
-      }
+      await SharePlus.instance.share(ShareParams(text: text, subject: name));
     } catch (e) {
       ToastUtil.error('分享失败：${ErrText.of(e)}');
+    }
+  }
+
+  /// 下载后台配置的分享图到缓存，失败返回 null（调用方退回纯文字）。
+  ///
+  /// 加超时：图床挂了不能让分享按钮卡在那儿转圈。
+  Future<File?> _downloadShareImage(String url) async {
+    HttpClient? cli;
+    try {
+      final target = File(
+        '${Directory.systemTemp.path}/softlib_share_'
+        '${DateTime.now().millisecondsSinceEpoch}.jpg',
+      );
+      cli = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+      final req = await cli.getUrl(Uri.parse(url));
+      final resp = await req.close().timeout(const Duration(seconds: 12));
+      if (resp.statusCode != 200) return null;
+      final bytes = await resp.fold<List<int>>(
+        <int>[],
+        (a, b) => a..addAll(b),
+      );
+      if (bytes.isEmpty) return null;
+      await target.writeAsBytes(bytes, flush: true);
+      return target;
+    } catch (_) {
+      return null;
+    } finally {
+      cli?.close(force: true);
     }
   }
 }

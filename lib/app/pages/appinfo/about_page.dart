@@ -820,6 +820,7 @@ class _AboutPageState extends State<AboutPage> {
   /// ★ 1014：分享文案改为后台可配（share_title/share_desc/share_url），
   ///   没配就退回「关于软件」的名称与网址，保证任何情况下都有内容。
   Future<void> _shareApp() async {
+    if (ShareAppFile.busy) return;
     try {
       final box = context.findRenderObject() as RenderBox?;
       final name = (_cfg?.shareTitle.isNotEmpty == true)
@@ -845,15 +846,15 @@ class _AboutPageState extends State<AboutPage> {
         subject: name,
         origin: origin,
       );
-      if (!withApk) {
-        await SharePlus.instance.share(
-          ShareParams(
-            text: text.toString().trim(),
-            subject: name,
-            sharePositionOrigin: origin,
-          ),
-        );
-      }
+      if (withApk) return;
+      // 没找到安装包：退回纯文字，用户至少能收到网址
+      await SharePlus.instance.share(
+        ShareParams(
+          text: text.toString().trim(),
+          subject: name,
+          sharePositionOrigin: origin,
+        ),
+      );
     } catch (e) {
       ToastUtil.error('分享失败');
     }

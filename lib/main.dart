@@ -9,6 +9,7 @@ import 'package:flutter/semantics.dart';
 
 import 'app/jicun/jicun_prefs.dart';
 import 'app/utils/sound_util.dart';
+import 'app/utils/share_app_file.dart';
 
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/services.dart';
@@ -117,6 +118,9 @@ Future<void> main() async {
         _appVersion = '${info.version}+${info.buildNumber}';
         DeviceInfo.appVersion = _appVersion;
       } catch (_) {}
+      // ★ 1130：清掉上次「分享本体」缓存的安装包副本，避免长期占空间
+      // 清缓存是清理动作，失败无所谓，不 await
+      unawaited(ShareAppFile.cleanCache());
       await _initializeServices();
       // ★ 1015：启动心跳上报 —— 每次冷启动都记一条，
       //   便于确认「用户到底装的是哪个版本」，排查「日志版本对不上」。

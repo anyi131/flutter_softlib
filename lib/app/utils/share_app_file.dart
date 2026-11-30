@@ -8,20 +8,25 @@ import 'package:share_plus/share_plus.dart';
 /// ★ 1130：分享「本体」—— 把当前安装的这个 APK 以文件形式分享出去。
 ///
 /// 以前「分享本体」发出去的其实只是一段文字（软件名 + 网址 + 邀请码），
-/// 用户点了以为能把装好的 App 直接发给朋友，实际拿到的是几句话。这里改成
+/// 用户以为能把装好的 App 直接发给朋友，实际拿到的是几句话。这里改成
 /// 直接把正在运行的 APK 本体作为附件分享，文字只作为附言。
 ///
-/// APK 的位置：Android 里所有应用自己的安装包都在
-/// `/data/app/…/base.apk`，通过 `ApplicationInfo.sourceDir` 拿到。插件层没有
-/// 这个 API，这里按「包名 + 版本」在 `/data/app` 下找，找到就复制一份到缓存目录
-/// 再分享（直接分享 /data/app 下的文件，别的应用没有读权限）。
+/// ## 安装包从哪来
 ///
-/// 找不到（非 Android、装了分卷/克隆、被系统隐藏）就返回 false，由调用方
-/// 退回纯文字分享，别让用户点了没反应。
+/// 应用自己的安装包在 `/data/app/…/base.apk`。找法按可靠性分三层：
+///
+/// 1. **共享目录兜底**：App 更新时下载的安装包本来就会落在
+///    `/sdcard/安逸软件汇/softlib_update_*.apk`（见 ShareAppFile 调用方的
+///    更新流程），这个位置任何应用都能读，最稳。版本对得上就直接用。
+/// 2. **`/data/app` 扫描**：标准位置，绝大多数 ROM 对自己的应用目录是放行的。
+/// 3. 都拿不到 → 返回 null，调用方退回纯文字分享。
+///
+/// 复制到缓存目录再分享是必须的：`/data/app` 下的文件别的应用没有读权限，
+/// 直接丢给系统分享面板，接收方拿到的是一个读不了的文件。
 class ShareAppFile {
   ShareAppFile._();
 
-  /// 正在复制/分享时置位，防连点把几百兆的文件复制好几遍。
+  /// 正在复制/分享时置位，防连点把几十兆的包复制好几遍。
   static bool _busy = false;
   static bool get busy => _busy;
 
@@ -35,6 +40,7 @@ class ShareAppFile {
     Rect? origin,
   }) async {
     if (!Platform.isAndroid) return false;
+    // 连点时直接返回，别排队复制同一个文件
     if (_busy) return true;
     _busy = true;
     try {
@@ -44,7 +50,12 @@ class ShareAppFile {
         ShareParams(
           text: text,
           subject: subject,
-          files: [XFile(apk.path, mimeType: 'application/vnd.android.package-archive')],
+          files: [
+            XFile(
+              apk.path,
+              mimeType: 'application/vnd.android.package-archive',
+            ),
+          ],
           sharePositionOrigin: origin,
         ),
       );
@@ -57,30 +68,40 @@ class ShareAppFile {
     }
   }
 
-  /// 找到本应用安装包并复制到缓存目录，返回可分享的副本。找不到返回 null。
+  /// 找到本应用安装包（必要时复制到缓存目录），返回可分享的文件。
+  ///
+  /// 找不到返回 null —— 调用方据此决定是否退回文字分享。
   static Future<File?> findSelfApk() async {
     final info = await PackageInfo.fromPlatform();
     final pkg = info.packageName;
     if (pkg.isEmpty) return null;
+    final version = info.version;
 
-    final found = _scan(pkg, info.version);
-    if (found == null) return null;
+    final src = _fromSharedStorage(pkg, version) ?? _scanDataApp(pkg, version);
+    if (src == null) return null;
 
-    final cache = Directory(
-      '${Directory.systemTemp.path}/share_apk',
-    );
-    if (!cache.existsSync()) cache.createSync(recursive: true);
-    final target = File('${cache.path}/$pkg-${info.version}.apk');
-
-    // 同版本已经复制过就直接用，别每次都拷几十兆。
+    // 已经在缓存里且大小一致 → 直接复用，别每次都拷几十兆
+    final cache = Directory('${Directory.systemTemp.path}/share_apk');
+    final target = File('${cache.path}/$pkg-$version.apk');
     try {
-      if (target.existsSync() && target.lengthSync() == found.lengthSync()) {
+      if (target.existsSync() && target.lengthSync() == src.lengthSync()) {
         return target;
       }
     } catch (_) {}
 
+    if (!cache.existsSync()) {
+      try {
+        cache.createSync(recursive: true);
+      } catch (e) {
+        debugPrint('[share] 建缓存目录失败: $e');
+      }
+    }
+
+    // 源文件本身就在可读目录（共享存储）时，能直接分享就不复制
+    if (!_needsCopy(src.path)) return src;
+
     try {
-      await found.copy(target.path);
+      await src.copy(target.path);
       return target;
     } catch (e) {
       debugPrint('[share] 拷贝安装包失败: $e');
@@ -88,32 +109,78 @@ class ShareAppFile {
     }
   }
 
-  /// 在 /data/app 下按包名找 base.apk。
+  /// `/data/app` 下的文件别的应用读不到，必须复制；共享存储的可直接用。
+  static bool _needsCopy(String path) =>
+      path.startsWith('/data/') || path.startsWith('/system/');
+
+  /// 第 1 层：更新流程下载过的安装包（/sdcard/<目录名>/softlib_update_*.apk）。
   ///
-  /// 目录形如 `/data/app/~~随机串==/com.soft.anyi-随机串==/base.apk`。
-  /// 先按「含包名的目录」筛，再优先挑版本号对得上的。
-  static File? _scan(String pkg, String version) {
-    final roots = <Directory>[
-      Directory('/data/app'),
-      Directory('/data/app-private'),
-    ];
+  /// 只在版本号对得上时才用 —— 旧版本的包发出去，朋友装完还得再更新一次。
+  static File? _fromSharedStorage(String pkg, String version) {
+    if (version.isEmpty) return null;
+    for (final root in const ['/storage/emulated/0', '/sdcard']) {
+      final dir = Directory(root);
+      if (!dir.existsSync()) continue;
+      final hits = <File>[];
+      try {
+        for (final e in dir.listSync(followLinks: false)) {
+          if (e is! Directory) continue;
+          final name = e.path.split('/').last;
+          // 下载目录名可能被后台改过，凡是 softlib_update / anyi-v 前缀的都看
+          if (!_looksLikeOurDir(name)) continue;
+          try {
+            for (final f in e.listSync(followLinks: false)) {
+              if (f is! File) continue;
+              final fn = f.path.split('/').last;
+              if (!fn.endsWith('.apk')) continue;
+              if (!fn.contains(version)) continue;
+              hits.add(f);
+            }
+          } catch (_) {}
+        }
+      } catch (_) {}
+      if (hits.isNotEmpty) {
+        // 越大越可能是完整包（分卷/补丁包通常更小）
+        hits.sort((a, b) {
+          try {
+            return b.lengthSync().compareTo(a.lengthSync());
+          } catch (_) {
+            return 0;
+          }
+        });
+        return hits.first;
+      }
+    }
+    return null;
+  }
+
+  static bool _looksLikeOurDir(String name) =>
+      name.contains('安逸') ||
+      name.contains('softlib') ||
+      name.contains('anyi');
+
+  /// 第 2 层：`/data/app/~~随机串==/包名-随机串==/base.apk`。
+  static File? _scanDataApp(String pkg, String version) {
     final candidates = <File>[];
-    for (final root in roots) {
+    for (final rootPath in const ['/data/app', '/data/app-private']) {
+      final root = Directory(rootPath);
       if (!root.existsSync()) continue;
       try {
         for (final e in root.listSync(followLinks: false)) {
           if (e is! Directory) continue;
-          // /data/app/~~xxx==/pkg-yyy==/
           _walk(e, pkg, candidates, 2);
         }
-      } catch (_) {
-        // 某些目录没权限，跳过
+      } catch (e) {
+        // 某些 ROM 不给读，正常，走下一层兜底
+        debugPrint('[share] 读 $rootPath 失败: $e');
       }
     }
     if (candidates.isEmpty) return null;
-    // 路径里带版本号的优先（split 安装时会有多个）
-    for (final f in candidates) {
-      if (version.isNotEmpty && f.path.contains('-$version')) return f;
+    // 路径带版本号的优先（同包可能存在多份）
+    if (version.isNotEmpty) {
+      for (final f in candidates) {
+        if (f.path.contains('-$version')) return f;
+      }
     }
     return candidates.first;
   }
@@ -123,15 +190,30 @@ class ShareAppFile {
     final base = dir.path.split('/').last;
     if (base.startsWith('$pkg-') || base == pkg) {
       final apk = File('${dir.path}/base.apk');
-      if (apk.existsSync()) {
-        out.add(apk);
-        return;
-      }
+      try {
+        if (apk.existsSync()) {
+          out.add(apk);
+          return;
+        }
+      } catch (_) {}
     }
     if (depth == 0) return;
     try {
       for (final e in dir.listSync(followLinks: false)) {
         if (e is Directory) _walk(e, pkg, out, depth - 1);
+      }
+    } catch (_) {}
+  }
+
+  /// 清掉上次分享留下的缓存副本（App 启动时调一次即可，别堆在缓存里）。
+  static Future<void> cleanCache() async {
+    final cache = Directory('${Directory.systemTemp.path}/share_apk');
+    if (!cache.existsSync()) return;
+    try {
+      for (final e in cache.listSync()) {
+        try {
+          e.deleteSync(recursive: true);
+        } catch (_) {}
       }
     } catch (_) {}
   }
