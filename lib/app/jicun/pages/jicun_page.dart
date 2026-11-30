@@ -49,6 +49,8 @@ class JicunPage extends StatefulWidget {
 
 class _JicunPageState extends State<JicunPage> with WidgetsBindingObserver {
   final _ctrl = TextEditingController();
+  // ★ 1130：显式持有输入框焦点节点，用于从子页面回来时主动放焦点收键盘。
+  final _focus = FocusNode();
   final _settings = JicunSettings.instance;
   final _prefs = JicunPrefs.instance;
   final _tasks = JicunDownloadController.I;
@@ -115,9 +117,46 @@ class _JicunPageState extends State<JicunPage> with WidgetsBindingObserver {
     }
     // 后台 clear_on_exit:退出页面清历史
     _tasks.clearHistoryIfConfigured();
+    _route?.animation?.removeStatusListener(_onRouteAnim);
+    _focus.dispose();
     _ctrl.dispose();
     super.dispose();
   }
+
+  /// ★ 1130：页面重新拿到导航焦点时（子页面 pop 回来、从后台切回）放掉输入框
+  /// 焦点并收键盘。手势返回 / 返回键都走这里，不依赖某个按钮的 onTap。
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 自己盖住别人（isCurrent）只说明又往上盖了一层，不算「回来」；
+    // 只有「被盖住 → 变回顶层」才是真正返回本页的时机。
+    final route = ModalRoute.of(context);
+    if (route != null && !identical(route, _route)) {
+      _route?.animation?.removeStatusListener(_onRouteAnim);
+      _route = route;
+      route.animation?.addStatusListener(_onRouteAnim);
+      if (!route.isCurrent) _routeWasHidden = true;
+    }
+  }
+
+  /// 子页面退场动画结束 = 本页重新露出来 → 收键盘。
+  void _onRouteAnim(AnimationStatus s) {
+    if (s == AnimationStatus.completed && _routeWasHidden) {
+      _routeWasHidden = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _dismissKeyboard();
+      });
+    } else if (s == AnimationStatus.reverse) {
+      // 开始往回退场，说明上面那层要关了
+      _routeWasHidden = true;
+    }
+  }
+
+  /// 上一次检查时本页是否被别的页面盖住（见 [didChangeDependencies]）。
+  bool _routeWasHidden = false;
+
+  /// 已挂过动画监听的那条路由，防止依赖变化时重复挂。
+  ModalRoute<dynamic>? _route;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -127,6 +166,26 @@ class _JicunPageState extends State<JicunPage> with WidgetsBindingObserver {
         _ctrl.text.trim().isEmpty) {
       _autoPaste();
     }
+  }
+
+  /// 从子页面（设置 / 历史 / 存储 …）返回时，主动放掉输入框焦点并收键盘。
+  ///
+  /// 为什么需要：输入框一旦拿过焦点，Flutter 的 TextField 会把「有焦点」这个
+  /// 状态跟输入框一起保留；子页面 pop 回来后它仍是当前焦点节点，某些输入法
+  /// （尤其小米 / 三星的）会把「重新显示」当成用户要打字，于是键盘自己又弹出来。
+  /// 这里在返回后统一 unfocus 一次，把主动权还给用户 —— 想打字自己点一下。
+  void _dismissKeyboard() {
+    _focus.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  /// push 一个子页面，回来后收键盘。
+  Future<T?> _pushAndDismiss<T>(Widget page) async {
+    final ret = await Navigator.of(context).push<T>(
+      MaterialPageRoute<T>(builder: (_) => page),
+    );
+    if (mounted) _dismissKeyboard();
+    return ret;
   }
 
   Future<void> _autoPaste() async {
@@ -354,11 +413,7 @@ class _JicunPageState extends State<JicunPage> with WidgetsBindingObserver {
         MiniAction(
           icon: Lz.slidersHorizontal,
           label: '设置',
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => const JicunSettingsPage(),
-            ),
-          ),
+          onTap: () => _pushAndDismiss<void>(const JicunSettingsPage()),
         ),
       ],
     );
@@ -406,6 +461,7 @@ class _JicunPageState extends State<JicunPage> with WidgetsBindingObserver {
         children: [
           TextField(
             controller: _ctrl,
+            focusNode: _focus,
             maxLines: 3,
             minLines: 2,
             style: TextStyle(fontSize: 14, color: context.t1),
@@ -1047,10 +1103,7 @@ class _JicunPageState extends State<JicunPage> with WidgetsBindingObserver {
     return KitCard(
       // ★ 1028：历史页点一条记录会把原始链接 pop 回来，这里回填并立刻重解析
       onTap: () async {
-        final url = await Navigator.push<String>(
-          context,
-          MaterialPageRoute(builder: (_) => const JicunHistoryPage()),
-        );
+        final url = await _pushAndDismiss<String>(const JicunHistoryPage());
         if (!mounted) return;
         if (url == null || url.trim().isEmpty) return;
         _ctrl.text = url.trim();
