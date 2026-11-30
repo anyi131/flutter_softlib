@@ -34,9 +34,6 @@ class AdminToolsTab extends StatefulWidget {
 class _AdminToolsTabState extends State<AdminToolsTab>
     with SingleTickerProviderStateMixin {
   final _svc = AdminService.instance;
-
-  /// ★ 1130：本轮弹窗创建的输入框 controller，用完由 _disposeEditCtrls 释放。
-  final List<TextEditingController> _editCtrls = <TextEditingController>[];
   late final TabController _tab = TabController(length: 2, vsync: this);
 
   bool _loading = true;
@@ -55,7 +52,6 @@ class _AdminToolsTabState extends State<AdminToolsTab>
 
   @override
   void dispose() {
-    _disposeEditCtrls();
     _tab.dispose();
     _kwCtrl.dispose();
     super.dispose();
@@ -656,276 +652,298 @@ class _AdminToolsTabState extends State<AdminToolsTab>
   // ═══════════ 编辑弹窗 ═══════════
 
   Future<void> _editTool(Map<String, dynamic>? t) async {
-    try {
-      final isNew = t == null;
-      final title = TextEditingController(text: '${t?['title'] ?? ''}');
-      _editCtrls.add(title);
-      final subtitle = TextEditingController(text: '${t?['subtitle'] ?? ''}');
-      _editCtrls.add(subtitle);
-      final icon = TextEditingController(text: '${t?['icon'] ?? ''}');
-      _editCtrls.add(icon);
-      final kind = TextEditingController(text: '${t?['kind'] ?? 'local'}');
-      _editCtrls.add(kind);
-      final route = TextEditingController(text: '${t?['route'] ?? 'local'}');
-      _editCtrls.add(route);
-      final target = TextEditingController(text: '${t?['target'] ?? ''}');
-      _editCtrls.add(target);
-      final apiUrl = TextEditingController(text: '${t?['api_url'] ?? ''}');
-      _editCtrls.add(apiUrl);
-      final weigh = TextEditingController(text: '${t?['weigh'] ?? 0}');
-      _editCtrls.add(weigh);
-      // ★ 1015：通用接口工具配置（后台配参数就能出工具，不用改 App）
-      final apiPath = TextEditingController(text: '${t?['api_path'] ?? ''}');
-      _editCtrls.add(apiPath);
-      final fTitle = TextEditingController(text: '${t?['f_title'] ?? ''}');
-      _editCtrls.add(fTitle);
-      final fSub = TextEditingController(text: '${t?['f_sub'] ?? ''}');
-      _editCtrls.add(fSub);
-      final fImage = TextEditingController(text: '${t?['f_image'] ?? ''}');
-      _editCtrls.add(fImage);
-      final fLink = TextEditingController(text: '${t?['f_link'] ?? ''}');
-      _editCtrls.add(fLink);
-      final fExtra = TextEditingController(text: '${t?['f_extra'] ?? ''}');
-      _editCtrls.add(fExtra);
-      var catId = _int(
-        t?['cat_id'] ?? (_cats.isNotEmpty ? _cats.first['id'] : 0),
-      );
-      var on = t == null || _on(t['enable_switch']);
+    final isNew = t == null;
+    final title = TextEditingController(text: '${t?['title'] ?? ''}');
+    final subtitle = TextEditingController(text: '${t?['subtitle'] ?? ''}');
+    final icon = TextEditingController(text: '${t?['icon'] ?? ''}');
+    final kind = TextEditingController(text: '${t?['kind'] ?? 'local'}');
+    final route = TextEditingController(text: '${t?['route'] ?? 'local'}');
+    final target = TextEditingController(text: '${t?['target'] ?? ''}');
+    final apiUrl = TextEditingController(text: '${t?['api_url'] ?? ''}');
+    final weigh = TextEditingController(text: '${t?['weigh'] ?? 0}');
+    // ★ 1015：通用接口工具配置（后台配参数就能出工具，不用改 App）
+    final apiPath = TextEditingController(text: '${t?['api_path'] ?? ''}');
+    final fTitle = TextEditingController(text: '${t?['f_title'] ?? ''}');
+    final fSub = TextEditingController(text: '${t?['f_sub'] ?? ''}');
+    final fImage = TextEditingController(text: '${t?['f_image'] ?? ''}');
+    final fLink = TextEditingController(text: '${t?['f_link'] ?? ''}');
+    final fExtra = TextEditingController(text: '${t?['f_extra'] ?? ''}');
+    var catId = _int(
+      t?['cat_id'] ?? (_cats.isNotEmpty ? _cats.first['id'] : 0),
+    );
+    var on = t == null || _on(t['enable_switch']);
 
-      await showGlassDialog(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setD) => AlertDialog(
-            insetPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 30,
-            ),
-            title: Text(isNew ? '新增工具' : '编辑工具'),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _ddl<String>(
-                      '所属分类',
-                      _cats.isEmpty ? '（请先建分类）' : null,
-                      value: _cats.any((c) => _int(c['id']) == catId)
-                          ? '$catId'
-                          : (_cats.isNotEmpty ? '${_cats.first['id']}' : '0'),
-                      items: [
-                        for (final c in _cats) ('${c['id']}', '${c['title']}'),
-                      ],
-                      onPick: (v) => catId = int.tryParse(v) ?? 0,
-                    ),
-                    _f('工具名称', title),
-                    _f('副标题（列表里的小字）', subtitle),
-                    _f('图标 emoji（如 🔥 🎬 🌤️）', icon),
-                    _f('kind（决定打开哪个内置页）', kind),
-                    _f('route（兼容字段，一般填 local）', route),
-                    _f('外部链接 target（kind 未命中时打开）', target),
-                    _f('接口地址 api_url（联网工具用）', apiUrl),
-                    // ★ 1015：通用接口工具 —— 配好下面 6 项，App 不用改就能出新工具
-                    Padding(
-                      padding: const EdgeInsets.only(top: 14, bottom: 4),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 3,
-                            height: 13,
-                            decoration: BoxDecoration(
-                              color: C.brand,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                          const SizedBox(width: 7),
-                          Text(
-                            '通用接口工具（填了就给 App 出界面）',
-                            style: Ty.small.copyWith(fontWeight: FontWeight.w800),
-                          ),
-                        ],
-                      ),
-                    ),
-                    _f('列表路径 api_path（如 data.list）', apiPath),
-                    _f('标题字段 f_title（如 title）', fTitle),
-                    _f('副标题字段 f_sub（可空）', fSub),
-                    _f('图片字段 f_image（可空）', fImage),
-                    _f('链接字段 f_link（可空，点击打开）', fLink),
-                    _f('额外字段 f_extra（可空，如热度）', fExtra),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Text(
-                        '提示：只填 api_url 不填 api_path → 当作普通外链在 App 内打开；\n'
-                        '两个都填 → 用通用列表页渲染（自动解析 JSON、自动兜底路径）',
-                        style: Ty.tiny.copyWith(color: context.t3, height: 1.6),
-                      ),
-                    ),
-                    _f('排序权重（越大越靠前）', weigh),
-                    Row(
+    await showGlassDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 30,
+          ),
+          title: Text(isNew ? '新增工具' : '编辑工具'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _ddl<String>(
+                    '所属分类',
+                    _cats.isEmpty ? '（请先建分类）' : null,
+                    value: _cats.any((c) => _int(c['id']) == catId)
+                        ? '$catId'
+                        : (_cats.isNotEmpty ? '${_cats.first['id']}' : '0'),
+                    items: [
+                      for (final c in _cats) ('${c['id']}', '${c['title']}'),
+                    ],
+                    onPick: (v) => catId = int.tryParse(v) ?? 0,
+                  ),
+                  _f('工具名称', title),
+                  _f('副标题（列表里的小字）', subtitle),
+                  _f('图标 emoji（如 🔥 🎬 🌤️）', icon),
+                  _f('kind（决定打开哪个内置页）', kind),
+                  _f('route（兼容字段，一般填 local）', route),
+                  _f('外部链接 target（kind 未命中时打开）', target),
+                  _f('接口地址 api_url（联网工具用）', apiUrl),
+                  // ★ 1015：通用接口工具 —— 配好下面 6 项，App 不用改就能出新工具
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14, bottom: 4),
+                    child: Row(
                       children: [
-                        Text(
-                          '启用',
-                          style: TextStyle(fontSize: 13.5, color: ctx.t1),
+                        Container(
+                          width: 3,
+                          height: 13,
+                          decoration: BoxDecoration(
+                            color: C.brand,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
-                        const Spacer(),
-                        Switch(
-                          value: on,
-                          activeThumbColor: C.brand,
-                          onChanged: (v) => setD(() => on = v),
+                        const SizedBox(width: 7),
+                        Text(
+                          '通用接口工具（填了就给 App 出界面）',
+                          style: Ty.small.copyWith(fontWeight: FontWeight.w800),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: C.brand.withAlpha(16),
-                        borderRadius: BorderRadius.circular(R.sm),
+                  ),
+                  _f('列表路径 api_path（如 data.list）', apiPath),
+                  _f('标题字段 f_title（如 title）', fTitle),
+                  _f('副标题字段 f_sub（可空）', fSub),
+                  _f('图片字段 f_image（可空）', fImage),
+                  _f('链接字段 f_link（可空，点击打开）', fLink),
+                  _f('额外字段 f_extra（可空，如热度）', fExtra),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      '提示：只填 api_url 不填 api_path → 当作普通外链在 App 内打开；\n'
+                      '两个都填 → 用通用列表页渲染（自动解析 JSON、自动兜底路径）',
+                      style: Ty.tiny.copyWith(color: context.t3, height: 1.6),
+                    ),
+                  ),
+                  _f('排序权重（越大越靠前）', weigh),
+                  Row(
+                    children: [
+                      Text(
+                        '启用',
+                        style: TextStyle(fontSize: 13.5, color: ctx.t1),
                       ),
-                      child: Text(
-                        'kind 可选：hotsearch 热榜 / news 日报 / epic / earthquake '
-                        '/ poem / hitokoto / movie 影视 / music 音乐 / '
-                        'shortvideo(或 drama) 短剧 / comic 漫画 / heroes 王者 '
-                        '/ wallpaper 壁纸 / translate 翻译 / exchange 汇率 / '
-                        'ipquery IP查询 / weather 天气 / qrcode 二维码 / '
-                        'stopwatch 秒表 / countdown 倒计时 / unit 单位换算 / '
-                        'bmi / loan 房贷 / base64 / random 随机数 / '
-                        'password 密码 / relative 亲戚称呼\n'
-                        '★ kind 留空或填 local 时，必须填「外部链接 target」，'
-                        '否则点开只会提示「暂未开放」。',
-                        style: Ty.tiny.copyWith(
-                          fontSize: 10.5,
-                          color: context.t2,
-                        ),
+                      const Spacer(),
+                      Switch(
+                        value: on,
+                        activeThumbColor: C.brand,
+                        onChanged: (v) => setD(() => on = v),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: C.brand.withAlpha(16),
+                      borderRadius: BorderRadius.circular(R.sm),
+                    ),
+                    child: Text(
+                      'kind 可选：hotsearch 热榜 / news 日报 / epic / earthquake '
+                      '/ poem / hitokoto / movie 影视 / music 音乐 / '
+                      'shortvideo(或 drama) 短剧 / comic 漫画 / heroes 王者 '
+                      '/ wallpaper 壁纸 / translate 翻译 / exchange 汇率 / '
+                      'ipquery IP查询 / weather 天气 / qrcode 二维码 / '
+                      'stopwatch 秒表 / countdown 倒计时 / unit 单位换算 / '
+                      'bmi / loan 房贷 / base64 / random 随机数 / '
+                      'password 密码 / relative 亲戚称呼\n'
+                      '★ kind 留空或填 local 时，必须填「外部链接 target」，'
+                      '否则点开只会提示「暂未开放」。',
+                      style: Ty.tiny.copyWith(
+                        fontSize: 10.5,
+                        color: context.t2,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('取消'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (title.text.trim().isEmpty) {
+                  ToastUtil.error('工具名称不能为空');
+                  return;
+                }
+                final data = <String, dynamic>{
+                  'id': _int(t?['id']),
+                  'cat_id': catId,
+                  'title': title.text.trim(),
+                  'subtitle': subtitle.text.trim(),
+                  'icon': icon.text.trim(),
+                  'kind': kind.text.trim(),
+                  'route': route.text.trim(),
+                  'target': target.text.trim(),
+                  'api_url': apiUrl.text.trim(),
+                  'api_path': apiPath.text.trim(),
+                  'f_title': fTitle.text.trim(),
+                  'f_sub': fSub.text.trim(),
+                  'f_image': fImage.text.trim(),
+                  'f_link': fLink.text.trim(),
+                  'f_extra': fExtra.text.trim(),
+                  'weigh': int.tryParse(weigh.text.trim()) ?? 0,
+                  'enable_switch': on ? 1 : 0,
+                };
+                // ★ 1020：保存加 loading，避免点了没反应反复点
+                final ok = await AppAction.act(
+                  () => _svc.saveJzsTool(data),
+                  loading: '保存中…',
+                  success: '已保存',
+                );
+                if (ok) {
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _load();
+                }
+              },
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editCat(Map<String, dynamic>? c) async {
+    final isNew = c == null;
+    final title = TextEditingController(text: '${c?['title'] ?? ''}');
+    final hint = TextEditingController(text: '${c?['hint'] ?? ''}');
+    final weigh = TextEditingController(text: '${c?['weigh'] ?? 0}');
+    var on = c == null || _on(c['enable_switch']);
+
+    await showGlassDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text(isNew ? '新增分类' : '编辑分类'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _f('分类名称（如「实时热榜」）', title),
+              _f('英文副标题（如 Trending）', hint),
+              _f('排序权重', weigh),
+              Row(
+                children: [
+                  Text('启用', style: TextStyle(fontSize: 13.5, color: ctx.t1)),
+                  const Spacer(),
+                  Switch(
+                    value: on,
+                    activeThumbColor: C.brand,
+                    onChanged: (v) => setD(() => on = v),
+                  ),
+                ],
               ),
-              FilledButton(
-                onPressed: () async {
-                  if (title.text.trim().isEmpty) {
-                    ToastUtil.error('工具名称不能为空');
-                    return;
-                  }
-                  final data = <String, dynamic>{
-                    'id': _int(t?['id']),
-                    'cat_id': catId,
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (title.text.trim().isEmpty) {
+                  ToastUtil.error('分类名称不能为空');
+                  return;
+                }
+                try {
+                  await _svc.saveJzsCat({
+                    'id': _int(c?['id']),
                     'title': title.text.trim(),
-                    'subtitle': subtitle.text.trim(),
-                    'icon': icon.text.trim(),
-                    'kind': kind.text.trim(),
-                    'route': route.text.trim(),
-                    'target': target.text.trim(),
-                    'api_url': apiUrl.text.trim(),
-                    'api_path': apiPath.text.trim(),
-                    'f_title': fTitle.text.trim(),
-                    'f_sub': fSub.text.trim(),
-                    'f_image': fImage.text.trim(),
-                    'f_link': fLink.text.trim(),
-                    'f_extra': fExtra.text.trim(),
+                    'hint': hint.text.trim(),
                     'weigh': int.tryParse(weigh.text.trim()) ?? 0,
                     'enable_switch': on ? 1 : 0,
-                  };
-                  // ★ 1020：保存加 loading，避免点了没反应反复点
-                  final ok = await AppAction.act(
-                    () => _svc.saveJzsTool(data),
-                    loading: '保存中…',
-                    success: '已保存',
-                  );
-                  if (ok) {
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    _load();
-                  }
-                },
-                child: const Text('保存'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    Future<void> _editCat(Map<String, dynamic>? c) async {
-      final isNew = c == null;
-      final title = TextEditingController(text: '${c?['title'] ?? ''}');
-      _editCtrls.add(title);
-      final hint = TextEditingController(text: '${c?['hint'] ?? ''}');
-      _editCtrls.add(hint);
-      final weigh = TextEditingController(text: '${c?['weigh'] ?? 0}');
-      _editCtrls.add(weigh);
-      var on = c == null || _on(c['enable_switch']);
-
-      await showGlassDialog(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setD) => AlertDialog(
-            title: Text(isNew ? '新增分类' : '编辑分类'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _f('分类名称（如「实时热榜」）', title),
-                _f('英文副标题（如 Trending）', hint),
-                _f('排序权重', weigh),
-                Row(
-                  children: [
-                    Text('启用', style: TextStyle(fontSize: 13.5, color: ctx.t1)),
-                    const Spacer(),
-                    Switch(
-                      value: on,
-                      activeThumbColor: C.brand,
-                      onChanged: (v) => setD(() => on = v),
-                    ),
-                  ],
-                ),
-              ],
+                  });
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  ToastUtil.success('已保存');
+                  _load();
+                } catch (e) {
+                  ToastUtil.error(ErrText.of(e));
+                }
+              },
+              child: const Text('保存'),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  if (title.text.trim().isEmpty) {
-                    ToastUtil.error('分类名称不能为空');
-                    return;
-                  }
-                  try {
-                    await _svc.saveJzsCat({
-                      'id': _int(c?['id']),
-                      'title': title.text.trim(),
-                      'hint': hint.text.trim(),
-                      'weigh': int.tryParse(weigh.text.trim()) ?? 0,
-                      'enable_switch': on ? 1 : 0,
-                    });
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    ToastUtil.success('已保存');
-                    _load();
-                  } catch (e) {
-                    ToastUtil.error(ErrText.of(e));
-                  }
-                },
-                child: const Text('保存'),
-              ),
-            ],
-          ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _f(String label, TextEditingController c) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: TextField(
+      controller: c,
+      style: const TextStyle(fontSize: 13.5),
+      decoration: InputDecoration(
+        labelText: label,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 12,
+        ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(R.sm)),
+      ),
+    ),
+  );
+
+  Widget _ddl<T>(
+    String label,
+    String? emptyTip, {
+    required String value,
+    required List<(String, String)> items,
+    required ValueChanged<String> onPick,
+  }) {
+    if (items.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(
+          emptyTip ?? '无选项',
+          style: Ty.tiny.copyWith(color: C.warning),
         ),
       );
     }
-
-    Widget _f(String label, TextEditingController c) => Padding(
+    return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: TextField(
-        controller: c,
-        style: const TextStyle(fontSize: 13.5),
+      child: DropdownButtonFormField<String>(
+        // items 为空时上面已提前 return，这里再兜一层，别让下拉框把页面弄崩
+        initialValue:
+            items.any((e) => e.$1 == value) ? value : items.first.$1,
+        isDense: true,
+        items: [
+          for (final it in items)
+            DropdownMenuItem(value: it.$1, child: Text(it.$2)),
+        ],
+        onChanged: (v) => onPick(v ?? ''),
         decoration: InputDecoration(
           labelText: label,
           isDense: true,
@@ -937,60 +955,5 @@ class _AdminToolsTabState extends State<AdminToolsTab>
         ),
       ),
     );
-
-    Widget _ddl<T>(
-      String label,
-      String? emptyTip, {
-      required String value,
-      required List<(String, String)> items,
-      required ValueChanged<String> onPick,
-    }) {
-      if (items.isEmpty) {
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Text(
-            emptyTip ?? '无选项',
-            style: Ty.tiny.copyWith(color: C.warning),
-          ),
-        );
-      }
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: DropdownButtonFormField<String>(
-          // items 为空时上面已提前 return，这里再兜一层，别让下拉框把页面弄崩
-          initialValue:
-              items.any((e) => e.$1 == value) ? value : items.first.$1,
-          isDense: true,
-          items: [
-            for (final it in items)
-              DropdownMenuItem(value: it.$1, child: Text(it.$2)),
-          ],
-          onChanged: (v) => onPick(v ?? ''),
-          decoration: InputDecoration(
-            labelText: label,
-            isDense: true,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 12,
-            ),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(R.sm)),
-          ),
-        ),
-      );
-    }
-    } finally {
-      // ★ 弹窗已关，输入框不再需要，立即释放
-      _disposeEditCtrls();
-    }
-  
-  /// 释放本轮弹窗创建的所有输入框 controller。
-  ///
-  /// ★ 1130：这些 controller 原来只在方法里 new 出来，弹窗关掉后没人释放，
-  ///   每开一次编辑弹窗就泄漏一组 ValueNotifier。
-  void _disposeEditCtrls() {
-    for (final c in _editCtrls) {
-      c.dispose();
-    }
-    _editCtrls.clear();
   }
 }
