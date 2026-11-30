@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../utils/share_app_file.dart';
 
 import '../../design/app_anim.dart';
 import '../../api/soft_service.dart';
@@ -834,13 +835,25 @@ class _AboutPageState extends State<AboutPage> {
         ..writeln(name)
         ..writeln(desc);
       if (url.isNotEmpty) text.writeln(url);
-      await Share.share(
-        text.toString().trim(),
+      final origin = box != null
+          ? box.localToGlobal(Offset.zero) & box.size
+          : null;
+      // ★ 1130：分享本体 = 直接把这个 APK 发出去，附言是上面那段文字。
+      //   拿不到安装包（非 Android / 权限异常）才退回纯文字分享。
+      final withApk = await ShareAppFile.share(
+        text: text.toString().trim(),
         subject: name,
-        sharePositionOrigin: box != null
-            ? box.localToGlobal(Offset.zero) & box.size
-            : null,
+        origin: origin,
       );
+      if (!withApk) {
+        await SharePlus.instance.share(
+          ShareParams(
+            text: text.toString().trim(),
+            subject: name,
+            sharePositionOrigin: origin,
+          ),
+        );
+      }
     } catch (e) {
       ToastUtil.error('分享失败');
     }

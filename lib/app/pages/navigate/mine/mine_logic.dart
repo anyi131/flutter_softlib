@@ -18,6 +18,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../design/kit.dart';
+import '../../../utils/share_app_file.dart';
 import '../../../design/ui.dart';
 import '../../../api/soft_service.dart';
 import '../../../api/post_service.dart';
@@ -1373,7 +1374,14 @@ class MineLogic extends GetxController {
           // 忽略，走下面的纯文字分享
         }
       }
-      await Share.share(text, subject: name);
+      // ★ 1130：分享本体 = 直接把 APK 作为附件分享，文字只做附言。
+      //   没找到安装包再退回纯文字。
+      final withApk = await ShareAppFile.share(text: text, subject: name);
+      if (!withApk) {
+        await SharePlus.instance.share(
+          ShareParams(text: text, subject: name),
+        );
+      }
     } catch (e) {
       ToastUtil.error('分享失败：${ErrText.of(e)}');
     }
