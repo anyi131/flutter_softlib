@@ -30,6 +30,9 @@ class AdminUsersTab extends StatefulWidget {
 class _AdminUsersTabState extends State<AdminUsersTab>
     with AutomaticKeepAliveClientMixin {
   final _svc = AdminService.instance;
+
+  /// ★ 1130：本轮弹窗创建的输入框 controller，用完由 _disposeEditCtrls 释放。
+  final List<TextEditingController> _editCtrls = <TextEditingController>[];
   final _kwCtrl = TextEditingController();
 
   List<Map<String, dynamic>> _list = [];
@@ -49,6 +52,7 @@ class _AdminUsersTabState extends State<AdminUsersTab>
 
   @override
   void dispose() {
+    _disposeEditCtrls();
     _kwCtrl.dispose();
     super.dispose();
   }
@@ -868,889 +872,1005 @@ class _AdminUsersTabState extends State<AdminUsersTab>
   }
 
   Future<void> _grantVip(int id, int days) async {
-    String mode = 'add'; // add | sub | date | forever
-    final dayCtrl = TextEditingController(text: '30');
-    // ★ 1015：新增「选日期」模式 —— 直接指定会员到期日（到某年某月某日）
-    DateTime? pickDate;
-    String err = '';
-
-    final ok = await Get.dialog<bool>(
-      StatefulBuilder(
-        builder: (ctx, setD) {
-          return AlertDialog(
-            title: const Text(
-              '会员天数调整',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-            ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      '「赠送」在现有到期日上叠加；「扣减」从到期日往前扣。',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        _modeChip(
-                          '赠送',
-                          'add',
-                          mode,
-                          ctx,
-                          (m) => setD(() => mode = m),
-                        ),
-                        _modeChip(
-                          '扣减',
-                          'sub',
-                          mode,
-                          ctx,
-                          (m) => setD(() => mode = m),
-                        ),
-                        _modeChip(
-                          '选日期',
-                          'date',
-                          mode,
-                          ctx,
-                          (m) => setD(() => mode = m),
-                        ),
-                        _modeChip(
-                          '设为永久',
-                          'forever',
-                          mode,
-                          ctx,
-                          (m) => setD(() => mode = m),
-                        ),
-                      ],
-                    ),
-                    // ★ 1015：选日期模式 —— 直接指定到期日
-                    if (mode == 'date') ...[
-                      const SizedBox(height: 14),
-                      const Text(
-                        '直接指定会员到期日（到期自动恢复为非会员）',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      const SizedBox(height: 10),
-                      GestureDetector(
-                        onTap: () async {
-                          final now = DateTime.now();
-                          final d = await showDatePicker(
-                            context: ctx,
-                            initialDate:
-                                pickDate ?? now.add(const Duration(days: 30)),
-                            firstDate: now,
-                            lastDate: DateTime(2099, 12, 31),
-                            helpText: '选择会员到期日',
-                            cancelText: '取消',
-                            confirmText: '确定',
-                          );
-                          if (d != null) setD(() => pickDate = d);
-                        },
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 13,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Theme.of(ctx).cardColor,
-                            borderRadius: BorderRadius.circular(R.sm),
-                            border: Border.all(
-                              color: pickDate == null ? C.stroke : C.brand,
-                              width: pickDate == null ? 1 : 1.5,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Lz.calendar,
-                                size: 18,
-                                color: pickDate == null ? ctx.t3 : C.brand,
-                              ),
-                              const SizedBox(width: 9),
-                              Text(
-                                pickDate == null
-                                    ? '点击选择到期日期'
-                                    : '到期日：${pickDate!.year}-${pickDate!.month.toString().padLeft(2, '0')}-${pickDate!.day.toString().padLeft(2, '0')}',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: pickDate == null ? ctx.t3 : ctx.t1,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (mode != 'forever' && mode != 'date') ...[
-                      const SizedBox(height: 14),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [1, 7, 30, 90, 365].map((n) {
-                          final sel = dayCtrl.text == '$n';
-                          return AppPressable(
-                            onTap: () => setD(() => dayCtrl.text = '$n'),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 13,
-                                vertical: 8,
-                              ),
-                              decoration: BoxDecoration(
-                                gradient: sel ? Deco.brandGradient : null,
-                                color: sel ? null : Theme.of(ctx).cardColor,
-                                borderRadius: BorderRadius.circular(R.full),
-                                border: sel
-                                    ? null
-                                    : Border.all(color: C.stroke),
-                              ),
-                              child: Text(
-                                '$n 天',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: sel ? Colors.white : ctx.t2,
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: dayCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: '天数（也可自己输入）',
-                          isDense: true,
-                        ),
-                        onChanged: (_) => setD(() {}),
-                      ),
-                    ] else ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: C.gold.withAlpha(24),
-                          borderRadius: BorderRadius.circular(R.sm),
-                        ),
-                        child: const Text(
-                          '设为永久会员（到期日 2099-12-31）',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: C.gold,
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (err.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Text(
-                          err,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: C.danger,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Get.back(result: false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  if (mode != 'forever') {
-                    final n = int.tryParse(dayCtrl.text.trim()) ?? 0;
-                    if (n <= 0) {
-                      setD(() => err = '请输入大于 0 的天数');
-                      return;
-                    }
-                  }
-                  Get.back(result: true);
-                },
-                child: const Text('确定'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    if (ok != true) return;
-    // ★ 1015：选日期模式必须真的选了日期
-    if (mode == 'date' && pickDate == null) {
-      ToastUtil.error('请先选择到期日期');
-      return;
-    }
-    final n = (mode == 'forever' || mode == 'date')
-        ? 0
-        : (int.tryParse(dayCtrl.text.trim()) ?? 0);
-    if (mode != 'forever' && mode != 'date' && n <= 0) {
-      ToastUtil.error('请输入有效天数');
-      return;
-    }
     try {
-      // 选日期模式：把到期日（yyyy-MM-dd）交给服务端按当天 23:59:59 生效
-      final dateStr = mode == 'date'
-          ? '${pickDate!.year}-${pickDate!.month.toString().padLeft(2, '0')}-${pickDate!.day.toString().padLeft(2, '0')}'
-          : null;
-      final r = await _svc.grantVip(id, n, mode: mode, expireDate: dateStr);
-      ToastUtil.success(switch (mode) {
-        'forever' => '已设为永久会员',
-        'date' => '会员到期日已设为 $dateStr',
-        'sub' => '已扣减 $n 天',
-        _ => '已赠送 $n 天',
-      });
-      _load();
-    } catch (e) {
-      ToastUtil.error(ErrText.of(e));
-    }
-  }
+      String mode = 'add'; // add | sub | date | forever
+      final dayCtrl = TextEditingController(text: '30');
+      _editCtrls.add(dayCtrl);
+      // ★ 1015：新增「选日期」模式 —— 直接指定会员到期日（到某年某月某日）
+      DateTime? pickDate;
+      String err = '';
 
-  /// 密码管理：查看原密码 + 重置新密码（两个 Tab）
-  /// ★ 自定义 IP 显示：覆盖用户展示的 IP / 归属地
-  Future<void> _editCustomIp(Map u) async {
-    final id = int.tryParse('${u['id']}') ?? 0;
-    if (id <= 0) return;
-    final ipCtrl = TextEditingController(text: '${u['custom_ip'] ?? ''}');
-    final addrCtrl = TextEditingController(text: '${u['custom_addr'] ?? ''}');
-    bool on = '${u['custom_ip_on'] ?? 0}' == '1';
-    final ok = await Get.dialog<bool>(
-      AlertDialog(
-        title: Text('自定义IP显示 · ${u['nickname'] ?? ''}'),
-        content: StatefulBuilder(
-          builder: (ctx, setD) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: ipCtrl,
-                decoration: const InputDecoration(
-                  labelText: '显示 IP',
-                  hintText: '留空 = 用真实登录 IP',
-                  isDense: true,
-                ),
+      final ok = await Get.dialog<bool>(
+        StatefulBuilder(
+          builder: (ctx, setD) {
+            return AlertDialog(
+              title: const Text(
+                '会员天数调整',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: addrCtrl,
-                decoration: const InputDecoration(
-                  labelText: '归属地',
-                  hintText: '如：广东·深圳',
-                  isDense: true,
-                ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: const Text('启用自定义显示', style: TextStyle(fontSize: 14)),
-                value: on,
-                onChanged: (v) => setD(() => on = v),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Get.back(result: false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Get.back(result: true),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    try {
-      await _svc.userCustomIp(
-        id: id,
-        customIp: ipCtrl.text.trim(),
-        customAddr: addrCtrl.text.trim(),
-        on: on,
-      );
-      ToastUtil.success('自定义IP显示已保存');
-      _load();
-    } catch (e) {
-      ToastUtil.error(ErrText.of(e));
-    }
-  }
-
-  /// ★ 1014 安全：密码管理改为「只能重置，不能查看」
-  /// 原实现允许管理员读出用户明文密码（服务端 AES 副本），
-  /// 一旦数据库泄漏 = 全站明文口令泄漏。现已从服务端移除该能力。
-  Future<void> _resetPassword(Map u) async {
-    final id = int.tryParse('${u['id']}') ?? 0;
-    final c1 = TextEditingController();
-    String err = '';
-    bool hide = true;
-
-    final go = await Get.dialog<bool>(
-      StatefulBuilder(
-        builder: (ctx, setD) {
-          return AlertDialog(
-            title: Text(
-              '重置密码：${u['nickname']}',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: C.warning.withAlpha(22),
-                    borderRadius: BorderRadius.circular(R.sm),
-                  ),
-                  child: Row(
+              content: SizedBox(
+                width: double.maxFinite,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
-                        Lz.lock,
-                        size: 15,
-                        color: C.warning,
+                      const Text(
+                        '「赠送」在现有到期日上叠加；「扣减」从到期日往前扣。',
+                        style: TextStyle(fontSize: 12),
                       ),
-                      const SizedBox(width: 7),
-                      Expanded(
-                        child: Text(
-                          '出于安全考虑，密码不支持查看（服务端只保存不可逆哈希）。'
-                          '如需协助用户，请为其设置一个新密码。',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.6,
-                            color: ctx.t2,
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          _modeChip(
+                            '赠送',
+                            'add',
+                            mode,
+                            ctx,
+                            (m) => setD(() => mode = m),
+                          ),
+                          _modeChip(
+                            '扣减',
+                            'sub',
+                            mode,
+                            ctx,
+                            (m) => setD(() => mode = m),
+                          ),
+                          _modeChip(
+                            '选日期',
+                            'date',
+                            mode,
+                            ctx,
+                            (m) => setD(() => mode = m),
+                          ),
+                          _modeChip(
+                            '设为永久',
+                            'forever',
+                            mode,
+                            ctx,
+                            (m) => setD(() => mode = m),
+                          ),
+                        ],
+                      ),
+                      // ★ 1015：选日期模式 —— 直接指定到期日
+                      if (mode == 'date') ...[
+                        const SizedBox(height: 14),
+                        const Text(
+                          '直接指定会员到期日（到期自动恢复为非会员）',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        const SizedBox(height: 10),
+                        GestureDetector(
+                          onTap: () async {
+                            final now = DateTime.now();
+                            final d = await showDatePicker(
+                              context: ctx,
+                              initialDate:
+                                  pickDate ?? now.add(const Duration(days: 30)),
+                              firstDate: now,
+                              lastDate: DateTime(2099, 12, 31),
+                              helpText: '选择会员到期日',
+                              cancelText: '取消',
+                              confirmText: '确定',
+                            );
+                            if (d != null) setD(() => pickDate = d);
+                          },
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 13,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Theme.of(ctx).cardColor,
+                              borderRadius: BorderRadius.circular(R.sm),
+                              border: Border.all(
+                                color: pickDate == null ? C.stroke : C.brand,
+                                width: pickDate == null ? 1 : 1.5,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Lz.calendar,
+                                  size: 18,
+                                  color: pickDate == null ? ctx.t3 : C.brand,
+                                ),
+                                const SizedBox(width: 9),
+                                Text(
+                                  pickDate == null
+                                      ? '点击选择到期日期'
+                                      : '到期日：${pickDate!.year}-${pickDate!.month.toString().padLeft(2, '0')}-${pickDate!.day.toString().padLeft(2, '0')}',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: pickDate == null ? ctx.t3 : ctx.t1,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
+                      ],
+                      if (mode != 'forever' && mode != 'date') ...[
+                        const SizedBox(height: 14),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [1, 7, 30, 90, 365].map((n) {
+                            final sel = dayCtrl.text == '$n';
+                            return AppPressable(
+                              onTap: () => setD(() => dayCtrl.text = '$n'),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 13,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: sel ? Deco.brandGradient : null,
+                                  color: sel ? null : Theme.of(ctx).cardColor,
+                                  borderRadius: BorderRadius.circular(R.full),
+                                  border: sel
+                                      ? null
+                                      : Border.all(color: C.stroke),
+                                ),
+                                child: Text(
+                                  '$n 天',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: sel ? Colors.white : ctx.t2,
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: dayCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: '天数（也可自己输入）',
+                            isDense: true,
+                          ),
+                          onChanged: (_) => setD(() {}),
+                        ),
+                      ] else ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: C.gold.withAlpha(24),
+                            borderRadius: BorderRadius.circular(R.sm),
+                          ),
+                          child: const Text(
+                            '设为永久会员（到期日 2099-12-31）',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: C.gold,
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (err.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Text(
+                            err,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: C.danger,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 14),
-                const Text(
-                  '设置一个新的登录密码（至少 6 位）。',
-                  style: TextStyle(fontSize: 12.5),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: c1,
-                  obscureText: hide,
-                  decoration: InputDecoration(
-                    labelText: '新密码',
-                    isDense: true,
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        hide
-                            ? Lz.eye
-                            : Lz.eyeOff,
-                        size: 18,
-                      ),
-                      onPressed: () => setD(() => hide = !hide),
-                    ),
-                  ),
-                ),
-                if (err.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(
-                      err,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: C.danger,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Get.back(result: false),
-                child: const Text('取消'),
               ),
-              FilledButton(
-                onPressed: () {
-                  if (c1.text.trim().length < 6) {
-                    setD(() => err = '密码至少 6 位');
-                    return;
-                  }
-                  Get.back(result: true);
-                },
-                child: const Text('重置'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-
-    if (go != true) return;
-    try {
-      await _svc.resetUserPassword(id, c1.text.trim());
-      ToastUtil.success('密码已重置为新密码');
-    } catch (e) {
-      ToastUtil.error(ErrText.of(e));
-    }
-  }
-
-  /// 修改余额（充值 / 扣减 / 直接设定）
-  Future<void> _editMoney(Map u) async {
-    final id = int.tryParse('${u['id']}') ?? 0;
-    final cur = double.tryParse('${u['money'] ?? 0}') ?? 0;
-    final amtCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-    String mode = 'add'; // add | sub | set
-
-    final ok = await Get.dialog<bool>(
-      AlertDialog(
-        title: Text(
-          '修改余额：${u['nickname']}',
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-        ),
-        content: StatefulBuilder(
-          builder: (ctx, setD) {
-            final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
-            double preview = cur;
-            if (mode == 'add') preview = cur + amt;
-            if (mode == 'sub') preview = cur - amt;
-            if (mode == 'set') preview = amt;
-            if (preview < 0) preview = 0;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '当前余额  ¥${cur.toStringAsFixed(2)}',
-                  style: const TextStyle(fontSize: 12.5),
+              actions: [
+                TextButton(
+                  onPressed: () => Get.back(result: false),
+                  child: const Text('取消'),
                 ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    _modeChip(
-                      '充值',
-                      'add',
-                      mode,
-                      ctx,
-                      (m) => setD(() => mode = m),
-                    ),
-                    _modeChip(
-                      '扣减',
-                      'sub',
-                      mode,
-                      ctx,
-                      (m) => setD(() => mode = m),
-                    ),
-                    _modeChip(
-                      '直接设定',
-                      'set',
-                      mode,
-                      ctx,
-                      (m) => setD(() => mode = m),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: amtCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: '金额（元）',
-                    isDense: true,
-                    prefixText: '¥ ',
-                  ),
-                  onChanged: (_) => setD(() {}),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: noteCtrl,
-                  decoration: const InputDecoration(
-                    labelText: '备注（选填）',
-                    hintText: '如：活动奖励 / 退款',
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 9,
-                  ),
-                  decoration: BoxDecoration(
-                    color: C.success.withAlpha(22),
-                    borderRadius: BorderRadius.circular(R.sm),
-                  ),
-                  child: Text(
-                    '改后余额  ¥${preview.toStringAsFixed(2)}',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: C.success,
-                    ),
-                  ),
+                FilledButton(
+                  onPressed: () {
+                    if (mode != 'forever') {
+                      final n = int.tryParse(dayCtrl.text.trim()) ?? 0;
+                      if (n <= 0) {
+                        setD(() => err = '请输入大于 0 的天数');
+                        return;
+                      }
+                    }
+                    Get.back(result: true);
+                  },
+                  child: const Text('确定'),
                 ),
               ],
             );
           },
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Get.back(result: false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Get.back(result: true),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-
-    final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
-    double target = cur;
-    if (mode == 'add') target = cur + amt;
-    if (mode == 'sub') target = cur - amt;
-    if (mode == 'set') target = amt;
-    if (target < 0) target = 0;
-    try {
-      await _svc.saveUser({'id': id, 'money': target.toStringAsFixed(2)});
-      ToastUtil.success('余额已更新为 ¥${target.toStringAsFixed(2)}');
-      _load();
-    } catch (e) {
-      ToastUtil.error(ErrText.of(e));
+      );
+      if (ok != true) return;
+      // ★ 1015：选日期模式必须真的选了日期
+      if (mode == 'date' && pickDate == null) {
+        ToastUtil.error('请先选择到期日期');
+        return;
+      }
+      final n = (mode == 'forever' || mode == 'date')
+          ? 0
+          : (int.tryParse(dayCtrl.text.trim()) ?? 0);
+      if (mode != 'forever' && mode != 'date' && n <= 0) {
+        ToastUtil.error('请输入有效天数');
+        return;
+      }
+      try {
+        // 选日期模式：把到期日（yyyy-MM-dd）交给服务端按当天 23:59:59 生效
+        final dateStr = mode == 'date'
+            ? '${pickDate!.year}-${pickDate!.month.toString().padLeft(2, '0')}-${pickDate!.day.toString().padLeft(2, '0')}'
+            : null;
+        final r = await _svc.grantVip(id, n, mode: mode, expireDate: dateStr);
+        ToastUtil.success(switch (mode) {
+          'forever' => '已设为永久会员',
+          'date' => '会员到期日已设为 $dateStr',
+          'sub' => '已扣减 $n 天',
+          _ => '已赠送 $n 天',
+        });
+        _load();
+      } catch (e) {
+        ToastUtil.error(ErrText.of(e));
+      }
     }
-  }
 
-  Widget _modeChip(
-    String label,
-    String value,
-    String cur,
-    BuildContext ctx,
-    ValueChanged<String> onTap,
-  ) {
-    final sel = cur == value;
-    return AppPressable(
-      onTap: () => onTap(value),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          gradient: sel ? Deco.brandGradient : null,
-          color: sel ? null : Theme.of(ctx).cardColor,
-          borderRadius: BorderRadius.circular(R.full),
-          border: sel ? null : Border.all(color: C.stroke),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w700,
-            color: sel ? Colors.white : ctx.t2,
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 某用户的详细操作日志（需求 #4）
-  Future<void> _showUserLogs(int id, String nickname) async {
-    Map<String, dynamic> data = {};
-    bool loading = true;
-    try {
-      data = await _svc.userLogs(id);
-    } catch (e) {
-      ToastUtil.error(ErrText.of(e));
-    }
-    loading = false;
-    if (!mounted) return;
-
-    final user = Map<String, dynamic>.from(data['user'] ?? {});
-    final logs = ((data['logs'] as List?) ?? [])
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
-    final stat = Map<String, dynamic>.from(data['stat'] ?? {});
-    final devices = ((stat['devices'] as List?) ?? [])
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
-    final ips = ((stat['ips'] as List?) ?? [])
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
-
-    await showGlassSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => Container(
-        height: MediaQuery.of(ctx).size.height * 0.86,
-        decoration: BoxDecoration(
-          color: Theme.of(ctx).brightness == Brightness.dark
-              ? C.bg1
-              : Colors.white,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(R.xl)),
-        ),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    /// 密码管理：查看原密码 + 重置新密码（两个 Tab）
+    /// ★ 自定义 IP 显示：覆盖用户展示的 IP / 归属地
+    Future<void> _editCustomIp(Map u) async {
+      final id = int.tryParse('${u['id']}') ?? 0;
+      if (id <= 0) return;
+      final ipCtrl = TextEditingController(text: '${u['custom_ip'] ?? ''}');
+      _editCtrls.add(ipCtrl);
+      final addrCtrl = TextEditingController(text: '${u['custom_addr'] ?? ''}');
+      _editCtrls.add(addrCtrl);
+      bool on = '${u['custom_ip_on'] ?? 0}' == '1';
+      final ok = await Get.dialog<bool>(
+        AlertDialog(
+          title: Text('自定义IP显示 · ${u['nickname'] ?? ''}'),
+          content: StatefulBuilder(
+            builder: (ctx, setD) => Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Lz.history, color: C.cyan, size: 21),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '$nickname · 操作日志',
-                    style: Ty.h2.copyWith(fontSize: 17, color: ctx.t1),
+                TextField(
+                  controller: ipCtrl,
+                  decoration: const InputDecoration(
+                    labelText: '显示 IP',
+                    hintText: '留空 = 用真实登录 IP',
+                    isDense: true,
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Lz.x, size: 20),
-                  onPressed: () => Navigator.pop(ctx),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: addrCtrl,
+                  decoration: const InputDecoration(
+                    labelText: '归属地',
+                    hintText: '如：广东·深圳',
+                    isDense: true,
+                  ),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('启用自定义显示', style: TextStyle(fontSize: 14)),
+                  value: on,
+                  onChanged: (v) => setD(() => on = v),
                 ),
               ],
             ),
-            // 汇总信息
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: C.cyan.withAlpha(ctx.isDark ? 26 : 16),
-                borderRadius: BorderRadius.circular(R.md),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Get.back(result: false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Get.back(result: true),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      try {
+        await _svc.userCustomIp(
+          id: id,
+          customIp: ipCtrl.text.trim(),
+          customAddr: addrCtrl.text.trim(),
+          on: on,
+        );
+        ToastUtil.success('自定义IP显示已保存');
+        _load();
+      } catch (e) {
+        ToastUtil.error(ErrText.of(e));
+      }
+    }
+
+    /// ★ 1014 安全：密码管理改为「只能重置，不能查看」
+    /// 原实现允许管理员读出用户明文密码（服务端 AES 副本），
+    /// 一旦数据库泄漏 = 全站明文口令泄漏。现已从服务端移除该能力。
+    Future<void> _resetPassword(Map u) async {
+      final id = int.tryParse('${u['id']}') ?? 0;
+      final c1 = TextEditingController();
+      String err = '';
+      bool hide = true;
+
+      final go = await Get.dialog<bool>(
+        StatefulBuilder(
+          builder: (ctx, setD) {
+            return AlertDialog(
+              title: Text(
+                '重置密码：${u['nickname']}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
-              child: Column(
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '共 ${stat['total'] ?? 0} 条记录',
-                    style: Ty.h3.copyWith(fontSize: 14, color: ctx.t1),
-                  ),
-                  const SizedBox(height: 6),
-                  if (user['email'] != null && '${user['email']}'.isNotEmpty)
-                    Text(
-                      '邮箱：${user['email']}',
-                      style: Ty.tiny.copyWith(color: ctx.t3),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: C.warning.withAlpha(22),
+                      borderRadius: BorderRadius.circular(R.sm),
                     ),
-                  if (devices.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        '设备：${devices.map((d) => '${d['device']}(${d['n']})').join('、')}',
-                        style: Ty.tiny.copyWith(color: ctx.t3),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Lz.lock,
+                          size: 15,
+                          color: C.warning,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            '出于安全考虑，密码不支持查看（服务端只保存不可逆哈希）。'
+                            '如需协助用户，请为其设置一个新密码。',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.6,
+                              color: ctx.t2,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    '设置一个新的登录密码（至少 6 位）。',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: c1,
+                    obscureText: hide,
+                    decoration: InputDecoration(
+                      labelText: '新密码',
+                      isDense: true,
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          hide
+                              ? Lz.eye
+                              : Lz.eyeOff,
+                          size: 18,
+                        ),
+                        onPressed: () => setD(() => hide = !hide),
                       ),
                     ),
-                  if (ips.isNotEmpty)
+                  ),
+                  if (err.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.only(top: 4),
+                      padding: const EdgeInsets.only(top: 10),
                       child: Text(
-                        'IP：${ips.take(3).map((d) => '${d['ip']}（${d['address']}）').join(' / ')}',
-                        style: Ty.tiny.copyWith(color: ctx.t3),
+                        err,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: C.danger,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                 ],
               ),
-            ),
-            const SizedBox(height: 10),
-            Expanded(
-              child: loading
-                  ? const Center(
-                      child: SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(strokeWidth: 2.4),
+              actions: [
+                TextButton(
+                  onPressed: () => Get.back(result: false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    if (c1.text.trim().length < 6) {
+                      setD(() => err = '密码至少 6 位');
+                      return;
+                    }
+                    Get.back(result: true);
+                  },
+                  child: const Text('重置'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+
+      if (go != true) return;
+      try {
+        await _svc.resetUserPassword(id, c1.text.trim());
+        ToastUtil.success('密码已重置为新密码');
+      } catch (e) {
+        ToastUtil.error(ErrText.of(e));
+      }
+    }
+
+    /// 修改余额（充值 / 扣减 / 直接设定）
+    Future<void> _editMoney(Map u) async {
+      final id = int.tryParse('${u['id']}') ?? 0;
+      final cur = double.tryParse('${u['money'] ?? 0}') ?? 0;
+      final amtCtrl = TextEditingController();
+      final noteCtrl = TextEditingController();
+      String mode = 'add'; // add | sub | set
+
+      final ok = await Get.dialog<bool>(
+        AlertDialog(
+          title: Text(
+            '修改余额：${u['nickname']}',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          ),
+          content: StatefulBuilder(
+            builder: (ctx, setD) {
+              final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+              double preview = cur;
+              if (mode == 'add') preview = cur + amt;
+              if (mode == 'sub') preview = cur - amt;
+              if (mode == 'set') preview = amt;
+              if (preview < 0) preview = 0;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '当前余额  ¥${cur.toStringAsFixed(2)}',
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      _modeChip(
+                        '充值',
+                        'add',
+                        mode,
+                        ctx,
+                        (m) => setD(() => mode = m),
                       ),
-                    )
-                  : (logs.isEmpty
-                        ? AppEmpty(icon: Lz.inbox, title: '暂无操作记录')
-                        : ListView.separated(
-                            itemCount: logs.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 7),
-                            itemBuilder: (_, i) {
-                              final L = logs[i];
-                              return Container(
-                                padding: const EdgeInsets.all(11),
-                                decoration: BoxDecoration(
-                                  color: ctx.isDark
-                                      ? Colors.white.withAlpha(8)
-                                      : C.bg2,
-                                  borderRadius: BorderRadius.circular(R.md),
-                                  border: Border.all(
-                                    color: C.stroke.withAlpha(50),
-                                    width: 0.8,
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Pill(
-                                          '${L['action']}',
-                                          color: C.brand,
-                                          small: true,
-                                        ),
-                                        const SizedBox(width: 7),
-                                        Expanded(
-                                          child: Text(
-                                            '${L['detail'] ?? ''}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: Ty.small.copyWith(
-                                              fontSize: 12.5,
-                                              color: ctx.t2,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Wrap(
-                                      spacing: 10,
-                                      runSpacing: 4,
-                                      children: [
-                                        _miniMeta(
-                                          ctx,
-                                          Lz.clock,
-                                          '${L['createtime_text'] ?? ''}',
-                                        ),
-                                        _miniMeta(
-                                          ctx,
-                                          Lz.mapPin,
-                                          '${L['ip']} ${L['address']}',
-                                        ),
-                                        if ('${L['device'] ?? ''}'.isNotEmpty)
-                                          _miniMeta(
-                                            ctx,
-                                            Lz.smartphone,
-                                            '${L['device']}',
-                                          ),
-                                        if ('${L['os'] ?? ''}'.isNotEmpty)
-                                          _miniMeta(
-                                            ctx,
-                                            Lz.cpu,
-                                            '${L['os']}',
-                                          ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          )),
+                      _modeChip(
+                        '扣减',
+                        'sub',
+                        mode,
+                        ctx,
+                        (m) => setD(() => mode = m),
+                      ),
+                      _modeChip(
+                        '直接设定',
+                        'set',
+                        mode,
+                        ctx,
+                        (m) => setD(() => mode = m),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: amtCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: '金额（元）',
+                      isDense: true,
+                      prefixText: '¥ ',
+                    ),
+                    onChanged: (_) => setD(() {}),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: noteCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '备注（选填）',
+                      hintText: '如：活动奖励 / 退款',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: C.success.withAlpha(22),
+                      borderRadius: BorderRadius.circular(R.sm),
+                    ),
+                    child: Text(
+                      '改后余额  ¥${preview.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: C.success,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Get.back(result: false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Get.back(result: true),
+              child: const Text('确定'),
             ),
           ],
         ),
-      ),
-    );
-  }
+      );
+      if (ok != true) return;
 
-  Widget _miniMeta(BuildContext ctx, IconData i, String t) {
-    if (t.trim().isEmpty) return const SizedBox.shrink();
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(i, size: 11, color: ctx.t3),
-        const SizedBox(width: 3),
-        Text(t.trim(), style: Ty.tiny.copyWith(fontSize: 10.5, color: ctx.t3)),
-      ],
-    );
-  }
+      final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+      double target = cur;
+      if (mode == 'add') target = cur + amt;
+      if (mode == 'sub') target = cur - amt;
+      if (mode == 'set') target = amt;
+      if (target < 0) target = 0;
+      try {
+        await _svc.saveUser({'id': id, 'money': target.toStringAsFixed(2)});
+        ToastUtil.success('余额已更新为 ¥${target.toStringAsFixed(2)}');
+        _load();
+      } catch (e) {
+        ToastUtil.error(ErrText.of(e));
+      }
+    }
 
-  /// 用户详情（只读，展示全部字段）
-  Future<void> _showDetail(Map u) async {
-    // IP 显示（优先自定义）：与列表卡片的 display_ip 逻辑保持一致
-    final displayIp =
-        '${u['custom_ip_on'] ?? 0}' == '1' &&
-            '${u['custom_ip'] ?? ''}'.isNotEmpty
-        ? '${u['custom_ip']}'
-        : '${u['login_ip'] ?? '-'}';
-    final showAddr =
-        '${u['custom_ip_on'] ?? 0}' == '1' &&
-        '${u['custom_addr'] ?? ''}'.isNotEmpty;
-    if (!mounted) return; // 1107r
-    await showGlassDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(R.xl),
-        ),
-        title: Text(
-          '${u['nickname'] ?? '用户详情'}',
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _detailRow('ID', '${u['id']}'),
-                _detailRow('账号', '${u['username'] ?? '-'}'),
-                _detailRow('昵称', '${u['nickname'] ?? '-'}'),
-                _detailRow('邮箱', '${u['email'] ?? '-'}'),
-                _detailRow('QQ', '${u['qq'] ?? '-'}'),
-                // ★ 1020：QQ 绑定状态 —— 管理员要能看到谁绑了，并能强制解绑
-                _qqBindRow(u),
-                _detailRow('称号', '${u['title'] ?? '-'}'),
-                _detailRow('积分', '${u['score'] ?? 0}'),
-                _detailRow('余额', '¥${u['money'] ?? '0.00'}'),
-                _detailRow(
-                  '身份',
-                  (u['is_admin'] == true ||
-                          u['is_admin'] == 1 ||
-                          u['is_admin'] == '1')
-                      ? '管理员'
-                      : '普通用户',
-                ),
-                _detailRow('状态', u['status'] == 'hidden' ? '已禁用' : '正常'),
-                _detailRow(
-                  '会员',
-                  (u['is_vip'] == true ||
-                          u['is_vip'] == 1 ||
-                          u['is_vip'] == '1')
-                      ? 'VIP 至 ${u['vip_expire_text']}'
-                      : '非会员',
-                ),
-                _detailRow('注册时间', '${u['createtime_text'] ?? '-'}'),
-                _detailRow('最后登录', '${u['login_time_text'] ?? '-'}'),
-                _detailRow('显示 IP', displayIp),
-                if (showAddr) _detailRow('归属地', '${u['custom_addr']}'),
-              ],
+    Widget _modeChip(
+      String label,
+      String value,
+      String cur,
+      BuildContext ctx,
+      ValueChanged<String> onTap,
+    ) {
+      final sel = cur == value;
+      return AppPressable(
+        onTap: () => onTap(value),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            gradient: sel ? Deco.brandGradient : null,
+            color: sel ? null : Theme.of(ctx).cardColor,
+            borderRadius: BorderRadius.circular(R.full),
+            border: sel ? null : Border.all(color: C.stroke),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: sel ? Colors.white : ctx.t2,
             ),
           ),
         ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('关闭'),
-          ),
-        ],
-      ),
-    );
-  }
+      );
+    }
 
-  /// QQ 绑定状态行（已绑定 → 显示脱敏 openid + 解绑按钮）
-  Widget _qqBindRow(Map u) {
-    final bound = u['qq_bound'] == true || u['qq_bound'] == 1;
-    final masked = '${u['qq_openid_masked'] ?? ''}';
-    return Padding(
+    /// 某用户的详细操作日志（需求 #4）
+    Future<void> _showUserLogs(int id, String nickname) async {
+      Map<String, dynamic> data = {};
+      bool loading = true;
+      try {
+        data = await _svc.userLogs(id);
+      } catch (e) {
+        ToastUtil.error(ErrText.of(e));
+      }
+      loading = false;
+      if (!mounted) return;
+
+      final user = Map<String, dynamic>.from(data['user'] ?? {});
+      final logs = ((data['logs'] as List?) ?? [])
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final stat = Map<String, dynamic>.from(data['stat'] ?? {});
+      final devices = ((stat['devices'] as List?) ?? [])
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final ips = ((stat['ips'] as List?) ?? [])
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+
+      await showGlassSheet(
+        context: context,
+        isScrollControlled: true,
+        builder: (ctx) => Container(
+          height: MediaQuery.of(ctx).size.height * 0.86,
+          decoration: BoxDecoration(
+            color: Theme.of(ctx).brightness == Brightness.dark
+                ? C.bg1
+                : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(R.xl)),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Lz.history, color: C.cyan, size: 21),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '$nickname · 操作日志',
+                      style: Ty.h2.copyWith(fontSize: 17, color: ctx.t1),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Lz.x, size: 20),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              // 汇总信息
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: C.cyan.withAlpha(ctx.isDark ? 26 : 16),
+                  borderRadius: BorderRadius.circular(R.md),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '共 ${stat['total'] ?? 0} 条记录',
+                      style: Ty.h3.copyWith(fontSize: 14, color: ctx.t1),
+                    ),
+                    const SizedBox(height: 6),
+                    if (user['email'] != null && '${user['email']}'.isNotEmpty)
+                      Text(
+                        '邮箱：${user['email']}',
+                        style: Ty.tiny.copyWith(color: ctx.t3),
+                      ),
+                    if (devices.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          '设备：${devices.map((d) => '${d['device']}(${d['n']})').join('、')}',
+                          style: Ty.tiny.copyWith(color: ctx.t3),
+                        ),
+                      ),
+                    if (ips.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'IP：${ips.take(3).map((d) => '${d['ip']}（${d['address']}）').join(' / ')}',
+                          style: Ty.tiny.copyWith(color: ctx.t3),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: loading
+                    ? const Center(
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2.4),
+                        ),
+                      )
+                    : (logs.isEmpty
+                          ? AppEmpty(icon: Lz.inbox, title: '暂无操作记录')
+                          : ListView.separated(
+                              itemCount: logs.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 7),
+                              itemBuilder: (_, i) {
+                                final L = logs[i];
+                                return Container(
+                                  padding: const EdgeInsets.all(11),
+                                  decoration: BoxDecoration(
+                                    color: ctx.isDark
+                                        ? Colors.white.withAlpha(8)
+                                        : C.bg2,
+                                    borderRadius: BorderRadius.circular(R.md),
+                                    border: Border.all(
+                                      color: C.stroke.withAlpha(50),
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Pill(
+                                            '${L['action']}',
+                                            color: C.brand,
+                                            small: true,
+                                          ),
+                                          const SizedBox(width: 7),
+                                          Expanded(
+                                            child: Text(
+                                              '${L['detail'] ?? ''}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: Ty.small.copyWith(
+                                                fontSize: 12.5,
+                                                color: ctx.t2,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 10,
+                                        runSpacing: 4,
+                                        children: [
+                                          _miniMeta(
+                                            ctx,
+                                            Lz.clock,
+                                            '${L['createtime_text'] ?? ''}',
+                                          ),
+                                          _miniMeta(
+                                            ctx,
+                                            Lz.mapPin,
+                                            '${L['ip']} ${L['address']}',
+                                          ),
+                                          if ('${L['device'] ?? ''}'.isNotEmpty)
+                                            _miniMeta(
+                                              ctx,
+                                              Lz.smartphone,
+                                              '${L['device']}',
+                                            ),
+                                          if ('${L['os'] ?? ''}'.isNotEmpty)
+                                            _miniMeta(
+                                              ctx,
+                                              Lz.cpu,
+                                              '${L['os']}',
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            )),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Widget _miniMeta(BuildContext ctx, IconData i, String t) {
+      if (t.trim().isEmpty) return const SizedBox.shrink();
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(i, size: 11, color: ctx.t3),
+          const SizedBox(width: 3),
+          Text(t.trim(), style: Ty.tiny.copyWith(fontSize: 10.5, color: ctx.t3)),
+        ],
+      );
+    }
+
+    /// 用户详情（只读，展示全部字段）
+    Future<void> _showDetail(Map u) async {
+      // IP 显示（优先自定义）：与列表卡片的 display_ip 逻辑保持一致
+      final displayIp =
+          '${u['custom_ip_on'] ?? 0}' == '1' &&
+              '${u['custom_ip'] ?? ''}'.isNotEmpty
+          ? '${u['custom_ip']}'
+          : '${u['login_ip'] ?? '-'}';
+      final showAddr =
+          '${u['custom_ip_on'] ?? 0}' == '1' &&
+          '${u['custom_addr'] ?? ''}'.isNotEmpty;
+      if (!mounted) return; // 1107r
+      await showGlassDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(R.xl),
+          ),
+          title: Text(
+            '${u['nickname'] ?? '用户详情'}',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          ),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _detailRow('ID', '${u['id']}'),
+                  _detailRow('账号', '${u['username'] ?? '-'}'),
+                  _detailRow('昵称', '${u['nickname'] ?? '-'}'),
+                  _detailRow('邮箱', '${u['email'] ?? '-'}'),
+                  _detailRow('QQ', '${u['qq'] ?? '-'}'),
+                  // ★ 1020：QQ 绑定状态 —— 管理员要能看到谁绑了，并能强制解绑
+                  _qqBindRow(u),
+                  _detailRow('称号', '${u['title'] ?? '-'}'),
+                  _detailRow('积分', '${u['score'] ?? 0}'),
+                  _detailRow('余额', '¥${u['money'] ?? '0.00'}'),
+                  _detailRow(
+                    '身份',
+                    (u['is_admin'] == true ||
+                            u['is_admin'] == 1 ||
+                            u['is_admin'] == '1')
+                        ? '管理员'
+                        : '普通用户',
+                  ),
+                  _detailRow('状态', u['status'] == 'hidden' ? '已禁用' : '正常'),
+                  _detailRow(
+                    '会员',
+                    (u['is_vip'] == true ||
+                            u['is_vip'] == 1 ||
+                            u['is_vip'] == '1')
+                        ? 'VIP 至 ${u['vip_expire_text']}'
+                        : '非会员',
+                  ),
+                  _detailRow('注册时间', '${u['createtime_text'] ?? '-'}'),
+                  _detailRow('最后登录', '${u['login_time_text'] ?? '-'}'),
+                  _detailRow('显示 IP', displayIp),
+                  if (showAddr) _detailRow('归属地', '${u['custom_addr']}'),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    /// QQ 绑定状态行（已绑定 → 显示脱敏 openid + 解绑按钮）
+    Widget _qqBindRow(Map u) {
+      final bound = u['qq_bound'] == true || u['qq_bound'] == 1;
+      final masked = '${u['qq_openid_masked'] ?? ''}';
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 7),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 66,
+              child: Text(
+                'QQ绑定',
+                style: Ty.tiny.copyWith(color: context.t3, fontSize: 12),
+              ),
+            ),
+            Expanded(
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (bound ? C.mint : context.t3).withAlpha(28),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      bound ? '已绑定' : '未绑定',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: bound ? C.mint : context.t3,
+                      ),
+                    ),
+                  ),
+                  if (bound && masked.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        masked,
+                        style: Ty.tiny.copyWith(
+                          fontSize: 10.5,
+                          color: context.t2,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ),
+                    AppPressable(
+                      onTap: () => _forceUnbindQq(u),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: C.danger.withAlpha(24),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: C.danger.withAlpha(80)),
+                        ),
+                        child: const Text(
+                          '解绑',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: C.danger,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    /// 管理员强制解绑 QQ（二次确认，防止误点）
+    Future<void> _forceUnbindQq(Map u) async {
+      final name = '${u['nickname'] ?? u['username'] ?? ''}';
+      final ok = await Get.dialog<bool>(
+        AlertDialog(
+          title: const Text('强制解绑 QQ'),
+          content: Text(
+            '将解绑「$name」的 QQ 绑定。\n\n'
+            '解绑后该用户无法再用 QQ 一键登录此账号，'
+            '但账号数据（积分/余额/会员）不受影响。\n\n确定吗？',
+            style: const TextStyle(fontSize: 13, height: 1.6),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Get.back(result: false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Get.back(result: true),
+              style: FilledButton.styleFrom(backgroundColor: C.danger),
+              child: const Text('强制解绑'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      try {
+        await _svc.qqUnbind((u['id'] as num?)?.toInt() ?? 0);
+        ToastUtil.success('已解绑');
+        Get.back();
+        _load();
+      } catch (e) {
+        ToastUtil.error(ErrText.of(e));
+      }
+    }
+
+    Widget _detailRow(String k, String v) => Padding(
       padding: const EdgeInsets.only(bottom: 7),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1758,556 +1878,465 @@ class _AdminUsersTabState extends State<AdminUsersTab>
           SizedBox(
             width: 66,
             child: Text(
-              'QQ绑定',
+              k,
               style: Ty.tiny.copyWith(color: context.t3, fontSize: 12),
             ),
           ),
           Expanded(
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 1.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: (bound ? C.mint : context.t3).withAlpha(28),
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Text(
-                    bound ? '已绑定' : '未绑定',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: bound ? C.mint : context.t3,
-                    ),
-                  ),
-                ),
-                if (bound && masked.isNotEmpty) ...[
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      masked,
-                      style: Ty.tiny.copyWith(
-                        fontSize: 10.5,
-                        color: context.t2,
-                        fontFamily: 'monospace',
-                      ),
-                    ),
-                  ),
-                  AppPressable(
-                    onTap: () => _forceUnbindQq(u),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: C.danger.withAlpha(24),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: C.danger.withAlpha(80)),
-                      ),
-                      child: const Text(
-                        '解绑',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          color: C.danger,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+            child: SelectableText(
+              v,
+              style: Ty.small.copyWith(fontSize: 12.5, color: context.t1),
             ),
           ),
         ],
       ),
     );
-  }
 
-  /// 管理员强制解绑 QQ（二次确认，防止误点）
-  Future<void> _forceUnbindQq(Map u) async {
-    final name = '${u['nickname'] ?? u['username'] ?? ''}';
-    final ok = await Get.dialog<bool>(
-      AlertDialog(
-        title: const Text('强制解绑 QQ'),
-        content: Text(
-          '将解绑「$name」的 QQ 绑定。\n\n'
-          '解绑后该用户无法再用 QQ 一键登录此账号，'
-          '但账号数据（积分/余额/会员）不受影响。\n\n确定吗？',
-          style: const TextStyle(fontSize: 13, height: 1.6),
+    // ───────── 分页 ─────────
+    Widget _pager() {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          context.pagePadding,
+          2,
+          context.pagePadding,
+          10,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Get.back(result: false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Get.back(result: true),
-            style: FilledButton.styleFrom(backgroundColor: C.danger),
-            child: const Text('强制解绑'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    try {
-      await _svc.qqUnbind((u['id'] as num?)?.toInt() ?? 0);
-      ToastUtil.success('已解绑');
-      Get.back();
-      _load();
-    } catch (e) {
-      ToastUtil.error(ErrText.of(e));
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SoftButton(
+              label: '上一页',
+              height: 36,
+              color: _page > 1 ? C.brand : context.t3,
+              onPressed: _page > 1
+                  ? () {
+                      _page--;
+                      _load();
+                    }
+                  : () {},
+            ),
+            const SizedBox(width: 14),
+            Text(
+              '$_page / $_maxPage  ·  共 $_total 人',
+              style: Ty.tiny.copyWith(color: context.t2),
+            ),
+            const SizedBox(width: 14),
+            SoftButton(
+              label: '下一页',
+              height: 36,
+              color: _page < _maxPage ? C.brand : context.t3,
+              onPressed: _page < _maxPage
+                  ? () {
+                      _page++;
+                      _load();
+                    }
+                  : () {},
+            ),
+          ],
+        ),
+      );
     }
-  }
 
-  Widget _detailRow(String k, String v) => Padding(
-    padding: const EdgeInsets.only(bottom: 7),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 66,
-          child: Text(
-            k,
-            style: Ty.tiny.copyWith(color: context.t3, fontSize: 12),
-          ),
-        ),
-        Expanded(
-          child: SelectableText(
-            v,
-            style: Ty.small.copyWith(fontSize: 12.5, color: context.t1),
-          ),
-        ),
-      ],
-    ),
-  );
+    // ───────── 编辑用户 ─────────
+    Future<void> _editUser(Map u) async {
+      final nickCtrl = TextEditingController(text: '${u['nickname'] ?? ''}');
+      _editCtrls.add(nickCtrl);
+      final emailCtrl = TextEditingController(text: '${u['email'] ?? ''}');
+      _editCtrls.add(emailCtrl);
+      final qqCtrl = TextEditingController(text: '${u['qq'] ?? ''}');
+      _editCtrls.add(qqCtrl);
+      final scoreCtrl = TextEditingController(text: '${u['score'] ?? 0}');
+      _editCtrls.add(scoreCtrl);
+      final moneyCtrl = TextEditingController(text: '${u['money'] ?? '0'}');
+      _editCtrls.add(moneyCtrl);
+      final titleCtrl = TextEditingController(text: '${u['title'] ?? ''}');
+      _editCtrls.add(titleCtrl);
 
-  // ───────── 分页 ─────────
-  Widget _pager() {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        context.pagePadding,
-        2,
-        context.pagePadding,
-        10,
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          SoftButton(
-            label: '上一页',
-            height: 36,
-            color: _page > 1 ? C.brand : context.t3,
-            onPressed: _page > 1
-                ? () {
-                    _page--;
-                    _load();
-                  }
-                : () {},
-          ),
-          const SizedBox(width: 14),
-          Text(
-            '$_page / $_maxPage  ·  共 $_total 人',
-            style: Ty.tiny.copyWith(color: context.t2),
-          ),
-          const SizedBox(width: 14),
-          SoftButton(
-            label: '下一页',
-            height: 36,
-            color: _page < _maxPage ? C.brand : context.t3,
-            onPressed: _page < _maxPage
-                ? () {
-                    _page++;
-                    _load();
-                  }
-                : () {},
-          ),
-        ],
-      ),
-    );
-  }
+      // ★ 1014_viptime：会员到期时间（fa_user.vip_expire 存的是时间戳）
+      final vipRaw = int.tryParse('${u['vip_expire'] ?? 0}') ?? 0;
+      bool vipForever = u['vip_expire_forever'] == true || vipRaw > 4000000000;
+      DateTime? vipDt = (vipRaw > 0 && !vipForever)
+          ? DateTime.fromMillisecondsSinceEpoch(vipRaw * 1000)
+          : null;
+      // 没改过就不提交该字段，避免本地时区换算误差被写回真实数据
+      bool vipTouched = false;
 
-  // ───────── 编辑用户 ─────────
-  Future<void> _editUser(Map u) async {
-    final nickCtrl = TextEditingController(text: '${u['nickname'] ?? ''}');
-    final emailCtrl = TextEditingController(text: '${u['email'] ?? ''}');
-    final qqCtrl = TextEditingController(text: '${u['qq'] ?? ''}');
-    final scoreCtrl = TextEditingController(text: '${u['score'] ?? 0}');
-    final moneyCtrl = TextEditingController(text: '${u['money'] ?? '0'}');
-    final titleCtrl = TextEditingController(text: '${u['title'] ?? ''}');
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setD) {
+            final now = DateTime.now();
+            // 叠加基准：还没过期就在原到期日上顺延，已过期 / 非会员从当前时间算
+            DateTime vipBase() =>
+                (vipDt != null && vipDt!.isAfter(now)) ? vipDt! : now;
 
-    // ★ 1014_viptime：会员到期时间（fa_user.vip_expire 存的是时间戳）
-    final vipRaw = int.tryParse('${u['vip_expire'] ?? 0}') ?? 0;
-    bool vipForever = u['vip_expire_forever'] == true || vipRaw > 4000000000;
-    DateTime? vipDt = (vipRaw > 0 && !vipForever)
-        ? DateTime.fromMillisecondsSinceEpoch(vipRaw * 1000)
-        : null;
-    // 没改过就不提交该字段，避免本地时区换算误差被写回真实数据
-    bool vipTouched = false;
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) {
-          final now = DateTime.now();
-          // 叠加基准：还没过期就在原到期日上顺延，已过期 / 非会员从当前时间算
-          DateTime vipBase() =>
-              (vipDt != null && vipDt!.isAfter(now)) ? vipDt! : now;
-
-          Future<void> pickVip() async {
-            final b = vipDt ?? now;
-            final d = await showDatePicker(
-              context: ctx,
-              initialDate: b,
-              firstDate: DateTime(2000, 1, 1),
-              lastDate: DateTime(2099, 12, 31),
-              helpText: '选择会员到期日期',
-              cancelText: '取消',
-              confirmText: '确定',
-              fieldLabelText: '到期日期',
-              fieldHintText: '年 / 月 / 日',
-            );
-            if (d == null || !ctx.mounted) return;
-            final t = await showTimePicker(
-              context: ctx,
-              initialTime: TimeOfDay.fromDateTime(b),
-              helpText: '选择会员到期时间',
-              cancelText: '取消',
-              confirmText: '确定',
-              hourLabelText: '时',
-              minuteLabelText: '分',
-            );
-            if (!ctx.mounted) return;
-            setD(() {
-              // 只选了日期（取消时间选择）时，默认当天 23:59 到期
-              vipDt = DateTime(
-                d.year,
-                d.month,
-                d.day,
-                t?.hour ?? 23,
-                t?.minute ?? 59,
+            Future<void> pickVip() async {
+              final b = vipDt ?? now;
+              final d = await showDatePicker(
+                context: ctx,
+                initialDate: b,
+                firstDate: DateTime(2000, 1, 1),
+                lastDate: DateTime(2099, 12, 31),
+                helpText: '选择会员到期日期',
+                cancelText: '取消',
+                confirmText: '确定',
+                fieldLabelText: '到期日期',
+                fieldHintText: '年 / 月 / 日',
               );
+              if (d == null || !ctx.mounted) return;
+              final t = await showTimePicker(
+                context: ctx,
+                initialTime: TimeOfDay.fromDateTime(b),
+                helpText: '选择会员到期时间',
+                cancelText: '取消',
+                confirmText: '确定',
+                hourLabelText: '时',
+                minuteLabelText: '分',
+              );
+              if (!ctx.mounted) return;
+              setD(() {
+                // 只选了日期（取消时间选择）时，默认当天 23:59 到期
+                vipDt = DateTime(
+                  d.year,
+                  d.month,
+                  d.day,
+                  t?.hour ?? 23,
+                  t?.minute ?? 59,
+                );
+                vipForever = false;
+                vipTouched = true;
+              });
+            }
+
+            void setDays(int n) => setD(() {
+              final b = vipBase();
+              vipDt = n >= 365
+                  ? DateTime(b.year + 1, b.month, b.day, b.hour, b.minute)
+                  : b.add(Duration(days: n));
               vipForever = false;
               vipTouched = true;
             });
-          }
 
-          void setDays(int n) => setD(() {
-            final b = vipBase();
-            vipDt = n >= 365
-                ? DateTime(b.year + 1, b.month, b.day, b.hour, b.minute)
-                : b.add(Duration(days: n));
-            vipForever = false;
-            vipTouched = true;
-          });
+            void setForever() => setD(() {
+              vipForever = true;
+              vipTouched = true;
+            });
 
-          void setForever() => setD(() {
-            vipForever = true;
-            vipTouched = true;
-          });
+            void clearVip() => setD(() {
+              vipDt = null;
+              vipForever = false;
+              vipTouched = true;
+            });
 
-          void clearVip() => setD(() {
-            vipDt = null;
-            vipForever = false;
-            vipTouched = true;
-          });
+            final vipActive =
+                vipForever || (vipDt != null && vipDt!.isAfter(now));
+            final stateText = vipForever
+                ? '已是永久会员'
+                : vipDt == null
+                ? '当前不是会员'
+                : (vipActive ? '会员至 ${_fmtVip(vipDt)}' : '已过期 ${_fmtVip(vipDt)}');
+            final stateColor = vipForever
+                ? C.gold
+                : vipDt == null
+                ? context.t3
+                : (vipActive ? C.gold : C.warning);
 
-          final vipActive =
-              vipForever || (vipDt != null && vipDt!.isAfter(now));
-          final stateText = vipForever
-              ? '已是永久会员'
-              : vipDt == null
-              ? '当前不是会员'
-              : (vipActive ? '会员至 ${_fmtVip(vipDt)}' : '已过期 ${_fmtVip(vipDt)}');
-          final stateColor = vipForever
-              ? C.gold
-              : vipDt == null
-              ? context.t3
-              : (vipActive ? C.gold : C.warning);
-
-          return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(R.xl),
-            ),
-            title: Text(
-              '编辑用户：${u['nickname']}',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-            ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nickCtrl,
-                      decoration: const InputDecoration(labelText: '昵称'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: emailCtrl,
-                      decoration: const InputDecoration(labelText: '邮箱'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: qqCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'QQ号'),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: scoreCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: '积分'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: moneyCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            decoration: const InputDecoration(labelText: '余额'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: titleCtrl,
-                      maxLength: 12,
-                      decoration: const InputDecoration(
-                        labelText: '自定义称号',
-                        helperText: '显示在广场动态旁，留空则清除',
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(R.xl),
+              ),
+              title: Text(
+                '编辑用户：${u['nickname']}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextField(
+                        controller: nickCtrl,
+                        decoration: const InputDecoration(labelText: '昵称'),
                       ),
-                    ),
-                    // ───── 会员到期时间（可点选日历 + 时间，支持快捷设置） ─────
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(11),
-                      decoration: BoxDecoration(
-                        color: C.gold.withAlpha(context.isDark ? 22 : 16),
-                        borderRadius: BorderRadius.circular(R.md),
-                        border: Border.all(color: C.gold.withAlpha(70)),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: emailCtrl,
+                        decoration: const InputDecoration(labelText: '邮箱'),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: qqCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'QQ号'),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
                         children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Lz.crown,
-                                size: 14,
-                                color: C.gold,
-                              ),
-                              const SizedBox(width: 5),
-                              const Text(
-                                '会员到期时间',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: C.gold,
-                                ),
-                              ),
-                              const Spacer(),
-                              Flexible(
-                                child: Text(
-                                  stateText,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.right,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: stateColor,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          Expanded(
+                            child: TextField(
+                              controller: scoreCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(labelText: '积分'),
+                            ),
                           ),
-                          const SizedBox(height: 9),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: AppPressable(
-                                  onTap: pickVip,
-                                  child: Container(
-                                    height: 40,
-                                    alignment: Alignment.center,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Theme.of(ctx).cardColor,
-                                      borderRadius: BorderRadius.circular(R.sm),
-                                      border: Border.all(
-                                        color: C.gold.withAlpha(110),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Lz.calendar,
-                                          size: 15,
-                                          color: C.gold,
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Flexible(
-                                          child: Text(
-                                            vipForever
-                                                ? '永久（2099-12-31）'
-                                                : (vipDt == null
-                                                      ? '点此选择到期日期与时间'
-                                                      : _fmtVip(vipDt)),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w700,
-                                              color:
-                                                  vipDt == null && !vipForever
-                                                  ? context.t3
-                                                  : context.t1,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: moneyCtrl,
+                              keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true,
                               ),
-                              const SizedBox(width: 8),
-                              AppPressable(
-                                onTap: clearVip,
-                                child: Container(
-                                  height: 40,
-                                  alignment: Alignment.center,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: C.danger.withAlpha(
-                                      context.isDark ? 30 : 20,
-                                    ),
-                                    borderRadius: BorderRadius.circular(R.sm),
-                                    border: Border.all(
-                                      color: C.danger.withAlpha(90),
-                                    ),
-                                  ),
-                                  child: const Text(
-                                    '清空',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                      color: C.danger,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 9),
-                          Wrap(
-                            spacing: 7,
-                            runSpacing: 7,
-                            children: [
-                              _vipChip('+7 天', () => setDays(7)),
-                              _vipChip('+30 天', () => setDays(30)),
-                              _vipChip('+90 天', () => setDays(90)),
-                              _vipChip('+1 年', () => setDays(365)),
-                              _vipChip('永久', setForever),
-                            ],
-                          ),
-                          const SizedBox(height: 7),
-                          Text(
-                            '「清空」= 取消会员；快捷按钮在未过期的原到期日上顺延，'
-                            '已过期则从当前时间算起；不修改则保持原值。',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              height: 1.4,
-                              color: context.t3,
+                              decoration: const InputDecoration(labelText: '余额'),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: titleCtrl,
+                        maxLength: 12,
+                        decoration: const InputDecoration(
+                          labelText: '自定义称号',
+                          helperText: '显示在广场动态旁，留空则清除',
+                        ),
+                      ),
+                      // ───── 会员到期时间（可点选日历 + 时间，支持快捷设置） ─────
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: C.gold.withAlpha(context.isDark ? 22 : 16),
+                          borderRadius: BorderRadius.circular(R.md),
+                          border: Border.all(color: C.gold.withAlpha(70)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Lz.crown,
+                                  size: 14,
+                                  color: C.gold,
+                                ),
+                                const SizedBox(width: 5),
+                                const Text(
+                                  '会员到期时间',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: C.gold,
+                                  ),
+                                ),
+                                const Spacer(),
+                                Flexible(
+                                  child: Text(
+                                    stateText,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.right,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: stateColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 9),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: AppPressable(
+                                    onTap: pickVip,
+                                    child: Container(
+                                      height: 40,
+                                      alignment: Alignment.center,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Theme.of(ctx).cardColor,
+                                        borderRadius: BorderRadius.circular(R.sm),
+                                        border: Border.all(
+                                          color: C.gold.withAlpha(110),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Lz.calendar,
+                                            size: 15,
+                                            color: C.gold,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Flexible(
+                                            child: Text(
+                                              vipForever
+                                                  ? '永久（2099-12-31）'
+                                                  : (vipDt == null
+                                                        ? '点此选择到期日期与时间'
+                                                        : _fmtVip(vipDt)),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                                color:
+                                                    vipDt == null && !vipForever
+                                                    ? context.t3
+                                                    : context.t1,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                AppPressable(
+                                  onTap: clearVip,
+                                  child: Container(
+                                    height: 40,
+                                    alignment: Alignment.center,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: C.danger.withAlpha(
+                                        context.isDark ? 30 : 20,
+                                      ),
+                                      borderRadius: BorderRadius.circular(R.sm),
+                                      border: Border.all(
+                                        color: C.danger.withAlpha(90),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      '清空',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: C.danger,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 9),
+                            Wrap(
+                              spacing: 7,
+                              runSpacing: 7,
+                              children: [
+                                _vipChip('+7 天', () => setDays(7)),
+                                _vipChip('+30 天', () => setDays(30)),
+                                _vipChip('+90 天', () => setDays(90)),
+                                _vipChip('+1 年', () => setDays(365)),
+                                _vipChip('永久', setForever),
+                              ],
+                            ),
+                            const SizedBox(height: 7),
+                            Text(
+                              '「清空」= 取消会员；快捷按钮在未过期的原到期日上顺延，'
+                              '已过期则从当前时间算起；不修改则保持原值。',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                height: 1.4,
+                                color: context.t3,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Get.back(result: false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Get.back(result: true),
-                child: const Text('保存'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    if (ok != true) return;
-    try {
-      final data = <String, dynamic>{
-        'id': u['id'],
-        'nickname': nickCtrl.text.trim(),
-        'email': emailCtrl.text.trim(),
-        'qq': qqCtrl.text.trim(),
-        'score': int.tryParse(scoreCtrl.text) ?? 0,
-        'money': moneyCtrl.text.trim(),
-        'title': titleCtrl.text.trim(),
-      };
-      // ★ 1014_viptime：只有真正改过才发 vip_expire，未改保持数据库原值
-      if (vipTouched) {
-        data['vip_expire'] = vipForever
-            ? '2099-12-31 23:59:59'
-            : _fmtVip(vipDt, withSec: true);
+              actions: [
+                TextButton(
+                  onPressed: () => Get.back(result: false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () => Get.back(result: true),
+                  child: const Text('保存'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      if (ok != true) return;
+      try {
+        final data = <String, dynamic>{
+          'id': u['id'],
+          'nickname': nickCtrl.text.trim(),
+          'email': emailCtrl.text.trim(),
+          'qq': qqCtrl.text.trim(),
+          'score': int.tryParse(scoreCtrl.text) ?? 0,
+          'money': moneyCtrl.text.trim(),
+          'title': titleCtrl.text.trim(),
+        };
+        // ★ 1014_viptime：只有真正改过才发 vip_expire，未改保持数据库原值
+        if (vipTouched) {
+          data['vip_expire'] = vipForever
+              ? '2099-12-31 23:59:59'
+              : _fmtVip(vipDt, withSec: true);
+        }
+        await _svc.saveUser(data);
+        ToastUtil.success('保存成功');
+        _load();
+      } catch (e) {
+        ToastUtil.error(ErrText.of(e));
       }
-      await _svc.saveUser(data);
-      ToastUtil.success('保存成功');
-      _load();
-    } catch (e) {
-      ToastUtil.error(ErrText.of(e));
     }
-  }
 
-  /// 会员到期时间格式化（withSec=true 时带秒，用于提交给服务端）
-  String _fmtVip(DateTime? dt, {bool withSec = false}) {
-    if (dt == null) return '';
-    String p(int n) => n.toString().padLeft(2, '0');
-    final s =
-        '${dt.year}-${p(dt.month)}-${p(dt.day)} ${p(dt.hour)}:${p(dt.minute)}';
-    return withSec ? '$s:${p(dt.second)}' : s;
-  }
+    /// 会员到期时间格式化（withSec=true 时带秒，用于提交给服务端）
+    String _fmtVip(DateTime? dt, {bool withSec = false}) {
+      if (dt == null) return '';
+      String p(int n) => n.toString().padLeft(2, '0');
+      final s =
+          '${dt.year}-${p(dt.month)}-${p(dt.day)} ${p(dt.hour)}:${p(dt.minute)}';
+      return withSec ? '$s:${p(dt.second)}' : s;
+    }
 
-  /// 会员到期时间快捷按钮（金色胶囊）
-  Widget _vipChip(String label, VoidCallback onTap) => AppPressable(
-    onTap: onTap,
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-      decoration: BoxDecoration(
-        color: C.gold.withAlpha(context.isDark ? 30 : 20),
-        borderRadius: BorderRadius.circular(R.full),
-        border: Border.all(color: C.gold.withAlpha(90)),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w800,
-          color: C.gold,
+    /// 会员到期时间快捷按钮（金色胶囊）
+    Widget _vipChip(String label, VoidCallback onTap) => AppPressable(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: C.gold.withAlpha(context.isDark ? 30 : 20),
+          borderRadius: BorderRadius.circular(R.full),
+          border: Border.all(color: C.gold.withAlpha(90)),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            color: C.gold,
+          ),
         ),
       ),
-    ),
-  );
+    );
+    } finally {
+      // ★ 弹窗已关，输入框不再需要，立即释放
+      _disposeEditCtrls();
+    }
+  
+  /// 释放本轮弹窗创建的所有输入框 controller。
+  ///
+  /// ★ 1130：这些 controller 原来只在方法里 new 出来，弹窗关掉后没人释放，
+  ///   每开一次编辑弹窗就泄漏一组 ValueNotifier。
+  void _disposeEditCtrls() {
+    for (final c in _editCtrls) {
+      c.dispose();
+    }
+    _editCtrls.clear();
+  }
 }
