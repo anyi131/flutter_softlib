@@ -100,6 +100,55 @@ class MainActivity : FlutterActivity() {
                             result.error("SIGN_FAIL", e.message, null)
                         }
                     }
+                    // ★ 1130：取当前安装包的真实路径（分享本体用）
+                    //
+                    // 为什么必须在原生侧取：/data/app 是 drwxrwx--x system system，
+                    // 应用既不在 system 组、也没有遍历权限 —— 用 Dart 去 listSync()
+                    // 会直接 Permission denied，所以「按包名扫描目录」这条路走不通。
+                    // ApplicationInfo.sourceDir 是系统直接告诉我们的，零权限、零歧义。
+                    "getApkPath" -> {
+                        try {
+                            val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                packageManager.getApplicationInfo(
+                                    packageName,
+                                    android.content.pm.PackageManager.ApplicationInfoFlags.of(0)
+                                )
+                            } else {
+                                @Suppress("DEPRECATION")
+                                packageManager.getApplicationInfo(packageName, 0)
+                            }
+                            result.success(appInfo.sourceDir)
+                        } catch (e: Exception) {
+                            result.error("APK_PATH_FAIL", e.message, null)
+                        }
+                    }
+                    // 一次返回路径 + 版本 + 大小，省得 Dart 侧再问 PackageInfo
+                    "getApkInfo" -> {
+                        try {
+                            val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                packageManager.getApplicationInfo(
+                                    packageName,
+                                    android.content.pm.PackageManager.ApplicationInfoFlags.of(0)
+                                )
+                            } else {
+                                @Suppress("DEPRECATION")
+                                packageManager.getApplicationInfo(packageName, 0)
+                            }
+                            val pi = packageManager.getPackageInfo(packageName, 0)
+                            val f = File(appInfo.sourceDir)
+                            result.success(
+                                mapOf(
+                                    "path" to appInfo.sourceDir,
+                                    "versionName" to (pi.versionName ?: ""),
+                                    "versionCode" to (if (Build.VERSION.SDK_INT >= 28)
+                                        pi.longVersionCode else pi.versionCode.toLong()),
+                                    "size" to f.length()
+                                )
+                            )
+                        } catch (e: Exception) {
+                            result.error("APK_INFO_FAIL", e.message, null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

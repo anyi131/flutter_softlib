@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -81,7 +82,11 @@ class ShareAppFile {
     if (pkg.isEmpty) return null;
     final version = info.version;
 
-    final src = _fromSharedStorage(pkg, version) ?? _scanDataApp(pkg, version);
+    // 优先问原生：ApplicationInfo.sourceDir 是系统直接给的路径，
+    // 不需要任何权限。共享目录 / 目录扫描都只是没有原生通道时的兜底。
+    final src = await _nativeApk() ??
+        _fromSharedStorage(pkg, version) ??
+        _scanDataApp(pkg, version);
     if (src == null) return null;
 
     // 已经在缓存里且大小一致 → 直接复用，别每次都拷几十兆
@@ -135,6 +140,29 @@ class ShareAppFile {
   static bool _needsCopy(String path) =>
       path.startsWith('/data/') || path.startsWith('/system/');
 
+  /// 第 0 层：问原生侧要 `ApplicationInfo.sourceDir`。
+  ///
+  /// ★ 1130：为什么必须走原生 —— `/data/app` 的权限是 `drwxrwx--x system system`，
+  ///   应用既不在 system 组、也没有遍历权限，Dart 侧 `listSync()` 直接
+  ///   Permission denied。也就是说「按包名扫 /data/app」这条路在真机上根本走不通，
+  ///   只能由系统告诉我们自己的安装包在哪。
+  static Future<File?> _nativeApk() async {
+    const ch = MethodChannel('softlib/installer');
+    try {
+      final r = await ch.invokeMethod<Map<dynamic, dynamic>>('getApkInfo');
+      final path = (r?['path'] ?? '').toString();
+      if (path.isEmpty) return null;
+      final f = File(path);
+      if (!f.existsSync()) return null;
+      debugPrint('[share] 原生返回安装包: $path (${f.lengthSync()} B)');
+      return f;
+    } catch (e) {
+      // 通道不可用（单元测试 / 老版本原生层）：返回 null 走兜底
+      debugPrint('[share] 原生取安装包失败，走兜底: $e');
+      return null;
+    }
+  }
+
   /// 第 1 层：更新流程下载过的安装包（/sdcard/<目录名>/softlib_update_*.apk）。
   ///
   /// 只在版本号对得上时才用 —— 旧版本的包发出去，朋友装完还得再更新一次。
@@ -181,7 +209,10 @@ class ShareAppFile {
       name.contains('softlib') ||
       name.contains('anyi');
 
-  /// 第 2 层：`/data/app/~~随机串==/包名-随机串==/base.apk`。
+  /// 第 3 层（兜底）：`/data/app/~~随机串==/包名-随机串==/base.apk`。
+  ///
+  /// 现实中基本用不上 —— `/data/app` 不允许应用列目录（Permission denied），
+  /// 但个别 ROM 会放开，留着不亏；而且万一哪天原生通道没注册，这是唯一的退路。
   static File? _scanDataApp(String pkg, String version) {
     final candidates = <File>[];
     for (final rootPath in const ['/data/app', '/data/app-private']) {
