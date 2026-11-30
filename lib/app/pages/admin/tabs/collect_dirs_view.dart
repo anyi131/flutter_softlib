@@ -26,11 +26,18 @@ class CollectDirsView extends StatefulWidget {
 
 class _CollectDirsViewState extends State<CollectDirsView>
     with AutomaticKeepAliveClientMixin {
-  List<Map<String, dynamic>> _dirs = [];
-
   /// ★ 1130：本轮弹窗创建的输入框 controller，用完由 _disposeEditCtrls 释放。
   final List<TextEditingController> _editCtrls = <TextEditingController>[];
+  List<Map<String, dynamic>> _dirs = [];
   bool _loading = true;
+
+  /// 释放本轮弹窗创建的所有输入框 controller。
+  void _disposeEditCtrls() {
+    for (final c in _editCtrls) {
+      c.dispose();
+    }
+    _editCtrls.clear();
+  }
 
   @override
   bool get wantKeepAlive => true;
@@ -266,213 +273,203 @@ class _CollectDirsViewState extends State<CollectDirsView>
 
   /// 新增（d == null）或编辑目录
   Future<void> _editDir(Map<String, dynamic>? d) async {
+    // ★ 1130：弹窗里的 controller 用完统一释放
     try {
-      final nameCtrl = TextEditingController(text: '${d?['name'] ?? ''}');
-      _editCtrls.add(nameCtrl);
-      final dirIdCtrl = TextEditingController(text: '${d?['dir_id'] ?? ''}');
-      _editCtrls.add(dirIdCtrl);
-      final pathCtrl = TextEditingController(text: '${d?['path'] ?? ''}');
-      _editCtrls.add(pathCtrl);
-      final kwCtrl = TextEditingController(text: '${d?['keyword'] ?? ''}');
-      _editCtrls.add(kwCtrl);
-      final blockCtrl = TextEditingController(
-        text: '${d?['block_keyword'] ?? ''}',
-      );
-      final priCtrl = TextEditingController(text: '${d?['priority'] ?? 0}');
-      _editCtrls.add(priCtrl);
-      bool fallback = d?['is_fallback'] == 1 || d?['is_fallback'] == '1';
-      bool enabled = d == null || d['status'] == 1 || d['status'] == '1';
-      String err = '';
+    final nameCtrl = TextEditingController(text: '${d?['name'] ?? ''}');
+    _editCtrls.add(nameCtrl);
+    final dirIdCtrl = TextEditingController(text: '${d?['dir_id'] ?? ''}');
+    _editCtrls.add(dirIdCtrl);
+    final pathCtrl = TextEditingController(text: '${d?['path'] ?? ''}');
+    _editCtrls.add(pathCtrl);
+    final kwCtrl = TextEditingController(text: '${d?['keyword'] ?? ''}');
+    _editCtrls.add(kwCtrl);
+    final blockCtrl = TextEditingController(
+      text: '${d?['block_keyword'] ?? ''}',
+    );
+    _editCtrls.add(blockCtrl);
+    final priCtrl = TextEditingController(text: '${d?['priority'] ?? 0}');
+    _editCtrls.add(priCtrl);
+    bool fallback = d?['is_fallback'] == 1 || d?['is_fallback'] == '1';
+    bool enabled = d == null || d['status'] == 1 || d['status'] == '1';
+    String err = '';
 
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setD) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(R.xl),
-              ),
-              title: Text(
-                d == null ? '添加目录配置' : '编辑目录配置',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-              ),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextField(
-                        controller: nameCtrl,
-                        decoration: const InputDecoration(
-                          labelText: '目录名称 *',
-                          hintText: '如：游戏软件目录',
-                          isDense: true,
-                        ),
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(R.xl),
+            ),
+            title: Text(
+              d == null ? '添加目录配置' : '编辑目录配置',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: '目录名称 *',
+                        hintText: '如：游戏软件目录',
+                        isDense: true,
                       ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: dirIdCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: '蓝奏云目录ID *',
-                          hintText: '蓝奏云文件夹ID',
-                          isDense: true,
-                        ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: dirIdCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: '蓝奏云目录ID *',
+                        hintText: '蓝奏云文件夹ID',
+                        isDense: true,
                       ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: pathCtrl,
-                        decoration: const InputDecoration(
-                          labelText: '路径（选填）',
-                          hintText: '根目录 / 软件盒子 / xxx',
-                          isDense: true,
-                        ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: pathCtrl,
+                      decoration: const InputDecoration(
+                        labelText: '路径（选填）',
+                        hintText: '根目录 / 软件盒子 / xxx',
+                        isDense: true,
                       ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: kwCtrl,
-                        decoration: const InputDecoration(
-                          labelText: '关键词（多个用 | 分隔）',
-                          hintText: '小说|音乐|影视',
-                          isDense: true,
-                        ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: kwCtrl,
+                      decoration: const InputDecoration(
+                        labelText: '关键词（多个用 | 分隔）',
+                        hintText: '小说|音乐|影视',
+                        isDense: true,
                       ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: blockCtrl,
-                        decoration: const InputDecoration(
-                          labelText: '屏蔽关键词（多个用 | 分隔）',
-                          hintText: '正能量|小游戏|加速器',
-                          isDense: true,
-                        ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: blockCtrl,
+                      decoration: const InputDecoration(
+                        labelText: '屏蔽关键词（多个用 | 分隔）',
+                        hintText: '正能量|小游戏|加速器',
+                        isDense: true,
                       ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: priCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: '优先级（数字越小越优先）',
-                          isDense: true,
-                        ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: priCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: '优先级（数字越小越优先）',
+                        isDense: true,
                       ),
-                      const SizedBox(height: 6),
-                      CheckboxListTile(
-                        value: fallback,
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        activeColor: C.brand,
-                        title: const Text(
-                          '设为兜底目录',
-                          style: TextStyle(fontSize: 13),
-                        ),
-                        subtitle: const Text(
-                          '未匹配到任何规则时使用（只能有一个）',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                        onChanged: (v) => setD(() => fallback = v ?? false),
+                    ),
+                    const SizedBox(height: 6),
+                    CheckboxListTile(
+                      value: fallback,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      activeColor: C.brand,
+                      title: const Text(
+                        '设为兜底目录',
+                        style: TextStyle(fontSize: 13),
                       ),
-                      CheckboxListTile(
-                        value: enabled,
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        activeColor: C.brand,
-                        title: const Text('启用', style: TextStyle(fontSize: 13)),
-                        onChanged: (v) => setD(() => enabled = v ?? false),
+                      subtitle: const Text(
+                        '未匹配到任何规则时使用（只能有一个）',
+                        style: TextStyle(fontSize: 11),
                       ),
-                      if (err.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            err,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: C.danger,
-                              fontWeight: FontWeight.w700,
-                            ),
+                      onChanged: (v) => setD(() => fallback = v ?? false),
+                    ),
+                    CheckboxListTile(
+                      value: enabled,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      activeColor: C.brand,
+                      title: const Text('启用', style: TextStyle(fontSize: 13)),
+                      onChanged: (v) => setD(() => enabled = v ?? false),
+                    ),
+                    if (err.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          err,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: C.danger,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Get.back(result: false),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    if (nameCtrl.text.trim().isEmpty) {
-                      setD(() => err = '请填写目录名称');
-                      return;
-                    }
-                    if (dirIdCtrl.text.trim().isEmpty) {
-                      setD(() => err = '请填写蓝奏云目录ID');
-                      return;
-                    }
-                    Get.back(result: true);
-                  },
-                  child: Text(d == null ? '添加' : '保存'),
-                ),
-              ],
-            );
-          },
-        ),
-      );
-      if (ok != true) return;
-      try {
-        await AdminService.instance.collectDirSave({
-          if (d != null) 'config_id': d['config_id'],
-          'name': nameCtrl.text.trim(),
-          'dir_id': dirIdCtrl.text.trim(),
-          'path': pathCtrl.text.trim(),
-          'keyword': kwCtrl.text.trim(),
-          'block_keyword': blockCtrl.text.trim(),
-          'priority': int.tryParse(priCtrl.text.trim()) ?? 0,
-          'is_fallback': fallback ? 1 : 0,
-          'status': enabled ? 1 : 0,
-        });
-        ToastUtil.success(d == null ? '目录已添加' : '目录已更新');
-        _load();
-      } catch (e) {
-        ToastUtil.error(ErrText.of(e));
-      }
-    }
-
-    Widget _kv(IconData i, String text, {Color? color}) => Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(i, size: 13, color: color ?? context.t3),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              text,
-              style: Ty.tiny.copyWith(
-                fontSize: 11.5,
-                color: color ?? context.t3,
-                height: 1.5,
               ),
             ),
-          ),
-        ],
+            actions: [
+              TextButton(
+                onPressed: () => Get.back(result: false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (nameCtrl.text.trim().isEmpty) {
+                    setD(() => err = '请填写目录名称');
+                    return;
+                  }
+                  if (dirIdCtrl.text.trim().isEmpty) {
+                    setD(() => err = '请填写蓝奏云目录ID');
+                    return;
+                  }
+                  Get.back(result: true);
+                },
+                child: Text(d == null ? '添加' : '保存'),
+              ),
+            ],
+          );
+        },
       ),
     );
+    if (ok != true) return;
+    try {
+      await AdminService.instance.collectDirSave({
+        if (d != null) 'config_id': d['config_id'],
+        'name': nameCtrl.text.trim(),
+        'dir_id': dirIdCtrl.text.trim(),
+        'path': pathCtrl.text.trim(),
+        'keyword': kwCtrl.text.trim(),
+        'block_keyword': blockCtrl.text.trim(),
+        'priority': int.tryParse(priCtrl.text.trim()) ?? 0,
+        'is_fallback': fallback ? 1 : 0,
+        'status': enabled ? 1 : 0,
+      });
+      ToastUtil.success(d == null ? '目录已添加' : '目录已更新');
+      _load();
+    } catch (e) {
+      ToastUtil.error(ErrText.of(e));
+    }
     } finally {
-      // ★ 弹窗已关，输入框不再需要，立即释放
       _disposeEditCtrls();
     }
-  
-  /// 释放本轮弹窗创建的所有输入框 controller。
-  ///
-  /// ★ 1130：这些 controller 原来只在方法里 new 出来，弹窗关掉后没人释放，
-  ///   每开一次编辑弹窗就泄漏一组 ValueNotifier。
-  void _disposeEditCtrls() {
-    for (final c in _editCtrls) {
-      c.dispose();
-    }
-    _editCtrls.clear();
   }
+
+  Widget _kv(IconData i, String text, {Color? color}) => Padding(
+    padding: const EdgeInsets.only(bottom: 3),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(i, size: 13, color: color ?? context.t3),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            text,
+            style: Ty.tiny.copyWith(
+              fontSize: 11.5,
+              color: color ?? context.t3,
+              height: 1.5,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }

@@ -31,6 +31,9 @@ class AdminContentTab extends StatefulWidget {
 class _AdminContentTabState extends State<AdminContentTab>
     with SingleTickerProviderStateMixin {
   final _svc = AdminService.instance;
+
+  /// ★ 1130：本轮弹窗创建的输入框 controller，用完由 _disposeEditCtrls 释放。
+  final List<TextEditingController> _editCtrls = <TextEditingController>[];
   late final TabController _tab = TabController(length: 11, vsync: this);
 
   List<Map<String, dynamic>> _posts = [];
@@ -46,14 +49,21 @@ class _AdminContentTabState extends State<AdminContentTab>
   List<Map<String, dynamic>> _sources = [];
   bool _loading = true;
 
-  /// ★ 1130：本轮弹窗创建的输入框 controller。弹窗关掉后由
-  /// _disposeEditCtrls 统一释放 —— 原来只有 new，没有任何地方 dispose。
-  final List<TextEditingController> _editCtrls = <TextEditingController>[];
-
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  /// 释放本轮弹窗创建的所有输入框 controller。
+  ///
+  /// ★ 1130：这些 controller 原来只在方法里 new 出来，弹窗关掉后没人释放，
+  ///   每开一次编辑弹窗就泄漏一组 ValueNotifier。
+  void _disposeEditCtrls() {
+    for (final c in _editCtrls) {
+      c.dispose();
+    }
+    _editCtrls.clear();
   }
 
   @override
@@ -61,18 +71,6 @@ class _AdminContentTabState extends State<AdminContentTab>
     _disposeEditCtrls();
     _tab.dispose();
     super.dispose();
-  }
-
-  /// 释放本轮弹窗创建的所有输入框 controller。
-  ///
-  /// ★ 1130：这些 controller 原来只在方法里 new 出来，弹窗关掉后没人释放，
-  ///   每开一次编辑弹窗就泄漏一组 ValueNotifier；App 常驻后台会越积越多，
-  ///   长会话后表现为输入变卡、内存上涨。
-  void _disposeEditCtrls() {
-    for (final c in _editCtrls) {
-      c.dispose();
-    }
-    _editCtrls.clear();
   }
 
   Future<void> _load() async {
@@ -318,56 +316,56 @@ class _AdminContentTabState extends State<AdminContentTab>
   }
 
   Future<void> _editCat(Map? c) async {
+    // ★ 1130：弹窗里的 controller 用完统一释放
     try {
-      final nameCtrl = TextEditingController(text: '${c?['title'] ?? ''}');
-      _editCtrls.add(nameCtrl);
-      final weighCtrl = TextEditingController(text: '${c?['weigh'] ?? 0}');
-      _editCtrls.add(weighCtrl);
-      final ok = await Get.dialog<bool>(
-        AlertDialog(
-          title: Text(c == null ? '新增分类' : '编辑分类'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: '分类名称'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: weighCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '权重（越大越靠前）'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Get.back(result: false),
-              child: const Text('取消'),
+    final nameCtrl = TextEditingController(text: '${c?['title'] ?? ''}');
+    _editCtrls.add(nameCtrl);
+    final weighCtrl = TextEditingController(text: '${c?['weigh'] ?? 0}');
+    _editCtrls.add(weighCtrl);
+    final ok = await Get.dialog<bool>(
+      AlertDialog(
+        title: Text(c == null ? '新增分类' : '编辑分类'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: '分类名称'),
             ),
-            FilledButton(
-              onPressed: () => Get.back(result: true),
-              child: const Text('保存'),
+            const SizedBox(height: 10),
+            TextField(
+              controller: weighCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: '权重（越大越靠前）'),
             ),
           ],
         ),
-      );
-      if (ok != true) return;
-      try {
-        await _svc.saveCat({
-          'id': c?['id'] ?? 0,
-          'title': nameCtrl.text.trim(),
-          'weigh': int.tryParse(weighCtrl.text) ?? 0,
-        });
-        ToastUtil.success('保存成功');
-        _load();
-      } catch (e) {
-        ToastUtil.error(ErrText.of(e));
-      }
+        actions: [
+          TextButton(
+            onPressed: () => Get.back(result: false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Get.back(result: true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _svc.saveCat({
+        'id': c?['id'] ?? 0,
+        'title': nameCtrl.text.trim(),
+        'weigh': int.tryParse(weighCtrl.text) ?? 0,
+      });
+      ToastUtil.success('保存成功');
+      _load();
+    } catch (e) {
+      ToastUtil.error(ErrText.of(e));
+    }
     } finally {
-      // ★ 弹窗已关，输入框不再需要，立即释放
       _disposeEditCtrls();
     }
   }
@@ -451,149 +449,149 @@ class _AdminContentTabState extends State<AdminContentTab>
   }
 
   Future<void> _editCarousel(Map? c) async {
+    // ★ 1130：弹窗里的 controller 用完统一释放
     try {
-      final titleCtrl = TextEditingController(text: '${c?['title'] ?? ''}');
-      _editCtrls.add(titleCtrl);
-      final imgCtrl = TextEditingController(text: '${c?['image'] ?? ''}');
-      _editCtrls.add(imgCtrl);
-      final urlCtrl = TextEditingController(text: '${c?['url'] ?? ''}');
-      _editCtrls.add(urlCtrl);
-      final weighCtrl = TextEditingController(text: '${c?['weigh'] ?? 0}');
-      _editCtrls.add(weighCtrl);
-      String type = '${c?['type'] ?? 'no'}';
-      bool uploading = false;
-      String err = '';
-   if (!mounted) return; // 1107r
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setD) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(R.md),
-              ),
-              title: Text(c == null ? '新增轮播图' : '编辑轮播图'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: titleCtrl,
-                      decoration: const InputDecoration(labelText: '标题'),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: imgCtrl,
-                            decoration: const InputDecoration(
-                              labelText: '图片 URL',
-                            ),
+    final titleCtrl = TextEditingController(text: '${c?['title'] ?? ''}');
+    _editCtrls.add(titleCtrl);
+    final imgCtrl = TextEditingController(text: '${c?['image'] ?? ''}');
+    _editCtrls.add(imgCtrl);
+    final urlCtrl = TextEditingController(text: '${c?['url'] ?? ''}');
+    _editCtrls.add(urlCtrl);
+    final weighCtrl = TextEditingController(text: '${c?['weigh'] ?? 0}');
+    _editCtrls.add(weighCtrl);
+    String type = '${c?['type'] ?? 'no'}';
+    bool uploading = false;
+    String err = '';
+ if (!mounted) return; // 1107r
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(R.md),
+            ),
+            title: Text(c == null ? '新增轮播图' : '编辑轮播图'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(labelText: '标题'),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: imgCtrl,
+                          decoration: const InputDecoration(
+                            labelText: '图片 URL',
                           ),
                         ),
-                        IconButton(
-                          tooltip: '上传图片',
-                          icon: uploading
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Lz.image, size: 21),
-                          onPressed: uploading
-                              ? null
-                              : () async {
-                                  try {
-                                    final p = await ImagePicker().pickImage(
-                                      source: ImageSource.gallery,
-                                      imageQuality: 85,
-                                    );
-                                    if (p == null) return;
-                                    setD(() => uploading = true);
-                                    final url = await _svc.uploadImage(
-                                      File(p.path),
-                                    );
-                                    setD(() {
-                                      imgCtrl.text = url;
-                                      uploading = false;
-                                    });
-                                  } catch (e) {
-                                    setD(() {
-                                      uploading = false;
-                                      err = '上传失败';
-                                    });
-                                  }
-                                },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      initialValue: type,
-                      decoration: const InputDecoration(labelText: '点击行为'),
-                      items: const [
-                        DropdownMenuItem(value: 'no', child: Text('不跳转')),
-                        DropdownMenuItem(value: 'url', child: Text('跳转网址')),
-                      ],
-                      onChanged: (v) => setD(() => type = v ?? 'no'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: urlCtrl,
-                      decoration: const InputDecoration(labelText: '跳转网址'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: weighCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: '权重'),
-                    ),
-                    if (err.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          err,
-                          style: const TextStyle(fontSize: 12, color: C.danger),
-                        ),
                       ),
-                  ],
-                ),
+                      IconButton(
+                        tooltip: '上传图片',
+                        icon: uploading
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Lz.image, size: 21),
+                        onPressed: uploading
+                            ? null
+                            : () async {
+                                try {
+                                  final p = await ImagePicker().pickImage(
+                                    source: ImageSource.gallery,
+                                    imageQuality: 85,
+                                  );
+                                  if (p == null) return;
+                                  setD(() => uploading = true);
+                                  final url = await _svc.uploadImage(
+                                    File(p.path),
+                                  );
+                                  setD(() {
+                                    imgCtrl.text = url;
+                                    uploading = false;
+                                  });
+                                } catch (e) {
+                                  setD(() {
+                                    uploading = false;
+                                    err = '上传失败';
+                                  });
+                                }
+                              },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: type,
+                    decoration: const InputDecoration(labelText: '点击行为'),
+                    items: const [
+                      DropdownMenuItem(value: 'no', child: Text('不跳转')),
+                      DropdownMenuItem(value: 'url', child: Text('跳转网址')),
+                    ],
+                    onChanged: (v) => setD(() => type = v ?? 'no'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: urlCtrl,
+                    decoration: const InputDecoration(labelText: '跳转网址'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: weighCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: '权重'),
+                  ),
+                  if (err.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        err,
+                        style: const TextStyle(fontSize: 12, color: C.danger),
+                      ),
+                    ),
+                ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Get.back(result: false),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  onPressed: () => Get.back(result: true),
-                  child: const Text('保存'),
-                ),
-              ],
-            );
-          },
-        ),
-      );
-      if (ok != true) return;
-      try {
-        await _svc.saveCarousel({
-          'id': c?['id'] ?? 0,
-          'title': titleCtrl.text.trim(),
-          'image': imgCtrl.text.trim(),
-          'type': type,
-          'url': urlCtrl.text.trim(),
-          'weigh': int.tryParse(weighCtrl.text) ?? 0,
-          'enable_switch': 1,
-        });
-        ToastUtil.success('保存成功');
-        _load();
-      } catch (e) {
-        ToastUtil.error(ErrText.of(e));
-      }
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Get.back(result: false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Get.back(result: true),
+                child: const Text('保存'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _svc.saveCarousel({
+        'id': c?['id'] ?? 0,
+        'title': titleCtrl.text.trim(),
+        'image': imgCtrl.text.trim(),
+        'type': type,
+        'url': urlCtrl.text.trim(),
+        'weigh': int.tryParse(weighCtrl.text) ?? 0,
+        'enable_switch': 1,
+      });
+      ToastUtil.success('保存成功');
+      _load();
+    } catch (e) {
+      ToastUtil.error(ErrText.of(e));
+    }
     } finally {
-      // ★ 弹窗已关，输入框不再需要，立即释放
       _disposeEditCtrls();
     }
   }
@@ -674,130 +672,130 @@ class _AdminContentTabState extends State<AdminContentTab>
   }
 
   Future<void> _editReport(Map? r) async {
+    // ★ 1130：弹窗里的 controller 用完统一释放
     try {
-      // 编辑时先拉取完整正文
-      Map<String, dynamic> full = {};
-      if (r != null) {
-        try {
-          full = await _svc.reportDetail(int.tryParse('${r['id']}') ?? 0);
-        } catch (_) {}
-      }
-      final titleCtrl = TextEditingController(
-        text: '${full['title'] ?? r?['title'] ?? ''}',
-      );
-      final contentCtrl = TextEditingController(text: '${full['content'] ?? ''}');
-      _editCtrls.add(contentCtrl);
-      final imgCtrl = TextEditingController(text: '${full['image'] ?? ''}');
-      _editCtrls.add(imgCtrl);
-      bool uploading = false;
+    // 编辑时先拉取完整正文
+    Map<String, dynamic> full = {};
+    if (r != null) {
+      try {
+        full = await _svc.reportDetail(int.tryParse('${r['id']}') ?? 0);
+      } catch (_) {}
+    }
+    final titleCtrl = TextEditingController(
+      text: '${full['title'] ?? r?['title'] ?? ''}',
+    );
+    final contentCtrl = TextEditingController(text: '${full['content'] ?? ''}');
+    _editCtrls.add(contentCtrl);
+    final imgCtrl = TextEditingController(text: '${full['image'] ?? ''}');
+    _editCtrls.add(imgCtrl);
+    bool uploading = false;
 
-      if (!mounted) return; // 1107r
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setD) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(R.md),
-              ),
-              title: Text(r == null ? '新增线报' : '编辑线报'),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextField(
-                        controller: titleCtrl,
-                        decoration: const InputDecoration(labelText: '文章标题'),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: imgCtrl,
-                              decoration: const InputDecoration(
-                                labelText: '封面图 URL',
-                              ),
+    if (!mounted) return; // 1107r
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(R.md),
+            ),
+            title: Text(r == null ? '新增线报' : '编辑线报'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: titleCtrl,
+                      decoration: const InputDecoration(labelText: '文章标题'),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: imgCtrl,
+                            decoration: const InputDecoration(
+                              labelText: '封面图 URL',
                             ),
                           ),
-                          IconButton(
-                            icon: uploading
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Lz.image, size: 21),
-                            onPressed: uploading
-                                ? null
-                                : () async {
-                                    try {
-                                      final p = await ImagePicker().pickImage(
-                                        source: ImageSource.gallery,
-                                        imageQuality: 85,
-                                      );
-                                      if (p == null) return;
-                                      setD(() => uploading = true);
-                                      final url = await _svc.uploadImage(
-                                        File(p.path),
-                                      );
-                                      setD(() {
-                                        imgCtrl.text = url;
-                                        uploading = false;
-                                      });
-                                    } catch (_) {
-                                      setD(() => uploading = false);
-                                    }
-                                  },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: contentCtrl,
-                        maxLines: 8,
-                        decoration: const InputDecoration(
-                          labelText: '正文内容(支持 HTML)',
-                          alignLabelWithHint: true,
                         ),
+                        IconButton(
+                          icon: uploading
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Lz.image, size: 21),
+                          onPressed: uploading
+                              ? null
+                              : () async {
+                                  try {
+                                    final p = await ImagePicker().pickImage(
+                                      source: ImageSource.gallery,
+                                      imageQuality: 85,
+                                    );
+                                    if (p == null) return;
+                                    setD(() => uploading = true);
+                                    final url = await _svc.uploadImage(
+                                      File(p.path),
+                                    );
+                                    setD(() {
+                                      imgCtrl.text = url;
+                                      uploading = false;
+                                    });
+                                  } catch (_) {
+                                    setD(() => uploading = false);
+                                  }
+                                },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: contentCtrl,
+                      maxLines: 8,
+                      decoration: const InputDecoration(
+                        labelText: '正文内容(支持 HTML)',
+                        alignLabelWithHint: true,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Get.back(result: false),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  onPressed: () => Get.back(result: true),
-                  child: Text(r == null ? '发布' : '保存'),
-                ),
-              ],
-            );
-          },
-        ),
-      );
-      if (ok != true) return;
-      try {
-        await _svc.saveReport({
-          'id': r?['id'] ?? 0,
-          'title': titleCtrl.text.trim(),
-          'content': contentCtrl.text,
-          'image': imgCtrl.text.trim(),
-        });
-        ToastUtil.success('已保存');
-        _load();
-      } catch (e) {
-        ToastUtil.error(ErrText.of(e));
-      }
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Get.back(result: false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Get.back(result: true),
+                child: Text(r == null ? '发布' : '保存'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _svc.saveReport({
+        'id': r?['id'] ?? 0,
+        'title': titleCtrl.text.trim(),
+        'content': contentCtrl.text,
+        'image': imgCtrl.text.trim(),
+      });
+      ToastUtil.success('已保存');
+      _load();
+    } catch (e) {
+      ToastUtil.error(ErrText.of(e));
+    }
     } finally {
-      // ★ 弹窗已关，输入框不再需要，立即释放
       _disposeEditCtrls();
     }
   }
@@ -910,277 +908,277 @@ class _AdminContentTabState extends State<AdminContentTab>
   }
 
   Future<void> _editSource(Map? s) async {
+    // ★ 1130：弹窗里的 controller 用完统一释放
     try {
-      final nameCtrl = TextEditingController(text: '${s?['name'] ?? ''}');
-      _editCtrls.add(nameCtrl);
-      final urlCtrl = TextEditingController(text: '${s?['url'] ?? ''}');
-      _editCtrls.add(urlCtrl);
-      final pwdCtrl = TextEditingController(text: '${s?['pwd'] ?? ''}');
-      _editCtrls.add(pwdCtrl);
-      final weighCtrl = TextEditingController(text: '${s?['weigh'] ?? 0}');
-      _editCtrls.add(weighCtrl);
-      final descCtrl = TextEditingController(text: '${s?['default_desc'] ?? ''}');
-      _editCtrls.add(descCtrl);
-      final shotsCtrl = TextEditingController(
-        text: '${s?['default_shots'] ?? ''}',
-      );
-      bool testing = false;
-      String testMsg = '';
+    final nameCtrl = TextEditingController(text: '${s?['name'] ?? ''}');
+    _editCtrls.add(nameCtrl);
+    final urlCtrl = TextEditingController(text: '${s?['url'] ?? ''}');
+    _editCtrls.add(urlCtrl);
+    final pwdCtrl = TextEditingController(text: '${s?['pwd'] ?? ''}');
+    _editCtrls.add(pwdCtrl);
+    final weighCtrl = TextEditingController(text: '${s?['weigh'] ?? 0}');
+    _editCtrls.add(weighCtrl);
+    final descCtrl = TextEditingController(text: '${s?['default_desc'] ?? ''}');
+    _editCtrls.add(descCtrl);
+    final shotsCtrl = TextEditingController(
+      text: '${s?['default_shots'] ?? ''}',
+    );
+    bool testing = false;
+    String testMsg = '';
 
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setD) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(R.md),
-              ),
-              title: Text(s == null ? '添加数据源' : '编辑数据源'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: '分类名称',
-                        hintText: '如：开车软件',
-                      ),
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(R.md),
+            ),
+            title: Text(s == null ? '添加数据源' : '编辑数据源'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '分类名称',
+                      hintText: '如：开车软件',
                     ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: urlCtrl,
-                      decoration: const InputDecoration(
-                        labelText: '蓝奏云文件夹链接',
-                        hintText: 'https://xxx.lanzouw.com/bXXXX',
-                      ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: urlCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '蓝奏云文件夹链接',
+                      hintText: 'https://xxx.lanzouw.com/bXXXX',
                     ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: pwdCtrl,
-                      decoration: const InputDecoration(labelText: '访问密码(选填)'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: pwdCtrl,
+                    decoration: const InputDecoration(labelText: '访问密码(选填)'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: weighCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: '排序权重'),
+                  ),
+                  const SizedBox(height: 10),
+                  // 统一描述（文件夹内所有软件共用）
+                  TextField(
+                    controller: descCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: '统一软件介绍',
+                      helperText: '文件夹里的软件都会显示这段介绍',
+                      alignLabelWithHint: true,
                     ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: weighCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: '排序权重'),
-                    ),
-                    const SizedBox(height: 10),
-                    // 统一描述（文件夹内所有软件共用）
-                    TextField(
-                      controller: descCtrl,
-                      maxLines: 3,
-                      decoration: const InputDecoration(
-                        labelText: '统一软件介绍',
-                        helperText: '文件夹里的软件都会显示这段介绍',
-                        alignLabelWithHint: true,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    // 统一截图
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: shotsCtrl,
-                            decoration: const InputDecoration(
-                              labelText: '统一截图 URL(逗号分隔)',
-                            ),
+                  ),
+                  const SizedBox(height: 10),
+                  // 统一截图
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: shotsCtrl,
+                          decoration: const InputDecoration(
+                            labelText: '统一截图 URL(逗号分隔)',
                           ),
                         ),
-                        IconButton(
-                          tooltip: '上传截图',
-                          icon: const Icon(Icons.collections_outlined, size: 21),
-                          onPressed: () async {
-                            try {
-                              final picked = await ImagePicker().pickMultiImage(
-                                imageQuality: 80,
-                              );
-                              if (picked.isEmpty) return;
-                              final urls = <String>[];
-                              for (final f in picked) {
-                                urls.add(await _svc.uploadImage(File(f.path)));
-                              }
-                              final cur = shotsCtrl.text.trim();
-                              shotsCtrl.text = cur.isEmpty
-                                  ? urls.join(',')
-                                  : '$cur,${urls.join(',')}';
-                              setD(() {});
-                            } catch (_) {}
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: testing
-                            ? null
-                            : () async {
+                      ),
+                      IconButton(
+                        tooltip: '上传截图',
+                        icon: const Icon(Icons.collections_outlined, size: 21),
+                        onPressed: () async {
+                          try {
+                            final picked = await ImagePicker().pickMultiImage(
+                              imageQuality: 80,
+                            );
+                            if (picked.isEmpty) return;
+                            final urls = <String>[];
+                            for (final f in picked) {
+                              urls.add(await _svc.uploadImage(File(f.path)));
+                            }
+                            final cur = shotsCtrl.text.trim();
+                            shotsCtrl.text = cur.isEmpty
+                                ? urls.join(',')
+                                : '$cur,${urls.join(',')}';
+                            setD(() {});
+                          } catch (_) {}
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: testing
+                          ? null
+                          : () async {
+                              setD(() {
+                                testing = true;
+                                testMsg = '';
+                              });
+                              try {
+                                final list = await PostService.instance
+                                    .fetchFolderForTest(urlCtrl.text.trim());
                                 setD(() {
-                                  testing = true;
-                                  testMsg = '';
+                                  testing = false;
+                                  testMsg = '✅ 解析成功，共 $list 个软件';
                                 });
-                                try {
-                                  final list = await PostService.instance
-                                      .fetchFolderForTest(urlCtrl.text.trim());
-                                  setD(() {
-                                    testing = false;
-                                    testMsg = '✅ 解析成功，共 $list 个软件';
-                                  });
-                                } catch (e) {
-                                  setD(() {
-                                    testing = false;
-                                    testMsg =
-                                        '❌ ' +
-                                        e.toString().replaceFirst(
-                                          'Exception: ',
-                                          '',
-                                        );
-                                  });
-                                }
-                              },
-                        icon: testing
-                            ? const SizedBox(
-                                width: 15,
-                                height: 15,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.wifi_find, size: 17),
-                        label: const Text('测试解析'),
+                              } catch (e) {
+                                setD(() {
+                                  testing = false;
+                                  testMsg =
+                                      '❌ ' +
+                                      e.toString().replaceFirst(
+                                        'Exception: ',
+                                        '',
+                                      );
+                                });
+                              }
+                            },
+                      icon: testing
+                          ? const SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.wifi_find, size: 17),
+                      label: const Text('测试解析'),
+                    ),
+                  ),
+                  if (testMsg.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        testMsg,
+                        style: const TextStyle(fontSize: 12, height: 1.4),
                       ),
                     ),
-                    if (testMsg.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          testMsg,
-                          style: const TextStyle(fontSize: 12, height: 1.4),
-                        ),
-                      ),
-                  ],
-                ),
+                ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Get.back(result: false),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  onPressed: () => Get.back(result: true),
-                  child: const Text('保存'),
-                ),
-              ],
-            );
-          },
-        ),
-      );
-      if (ok != true) return;
-      try {
-        await _svc.saveSource({
-          'id': s?['id'] ?? 0,
-          'name': nameCtrl.text.trim(),
-          'url': urlCtrl.text.trim(),
-          'pwd': pwdCtrl.text.trim(),
-          'weigh': int.tryParse(weighCtrl.text) ?? 0,
-          'is_dir': 1,
-          'enable_switch': 1,
-          'default_desc': descCtrl.text.trim(),
-          'default_shots': shotsCtrl.text.trim(),
-        });
-        ToastUtil.success('保存成功');
-        _load();
-      } catch (e) {
-        ToastUtil.error(ErrText.of(e));
-      }
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Get.back(result: false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Get.back(result: true),
+                child: const Text('保存'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _svc.saveSource({
+        'id': s?['id'] ?? 0,
+        'name': nameCtrl.text.trim(),
+        'url': urlCtrl.text.trim(),
+        'pwd': pwdCtrl.text.trim(),
+        'weigh': int.tryParse(weighCtrl.text) ?? 0,
+        'is_dir': 1,
+        'enable_switch': 1,
+        'default_desc': descCtrl.text.trim(),
+        'default_shots': shotsCtrl.text.trim(),
+      });
+      ToastUtil.success('保存成功');
+      _load();
+    } catch (e) {
+      ToastUtil.error(ErrText.of(e));
+    }
     } finally {
-      // ★ 弹窗已关，输入框不再需要，立即释放
       _disposeEditCtrls();
     }
   }
 
   /// 同步数据源（自动分批续传）
   Future<void> _syncSource(Map s) async {
+    // ★ 1130：弹窗里的 controller 用完统一释放
     try {
-      final id = int.tryParse('${s['id']}') ?? 0;
-      if (id <= 0) return;
+    final id = int.tryParse('${s['id']}') ?? 0;
+    if (id <= 0) return;
 
-      // 询问起止页
-      final ctrl = TextEditingController(
-        text: '${(int.tryParse('${s['sync_count']}') ?? 0) > 0 ? 1 : 1}',
-      );
-      final pagesCtrl = TextEditingController(text: '10');
-      _editCtrls.add(pagesCtrl);
-      final ok = await Get.dialog<bool>(
-        AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(R.md),
-          ),
-          title: const Text('同步文件夹'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '蓝奏云有频率限制，建议每次同步 10 页（500 条），'
-                '若提示限流请等待 1-2 分钟后再次同步（已同步的会保留）。',
-                style: Ty.small.copyWith(color: context.t2, height: 1.5),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: ctrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '起始页'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: pagesCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '本批页数'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Get.back(result: false),
-              child: const Text('取消'),
+    // 询问起止页
+    final ctrl = TextEditingController(
+      text: '${(int.tryParse('${s['sync_count']}') ?? 0) > 0 ? 1 : 1}',
+    );
+    final pagesCtrl = TextEditingController(text: '10');
+    _editCtrls.add(pagesCtrl);
+    final ok = await Get.dialog<bool>(
+      AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(R.md),
+        ),
+        title: const Text('同步文件夹'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '蓝奏云有频率限制，建议每次同步 10 页（500 条），'
+              '若提示限流请等待 1-2 分钟后再次同步（已同步的会保留）。',
+              style: Ty.small.copyWith(color: context.t2, height: 1.5),
             ),
-            FilledButton(
-              onPressed: () => Get.back(result: true),
-              child: const Text('开始同步'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: '起始页'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: pagesCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: '本批页数'),
             ),
           ],
         ),
-      );
-      if (ok != true) return;
+        actions: [
+          TextButton(
+            onPressed: () => Get.back(result: false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Get.back(result: true),
+            child: const Text('开始同步'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
 
-      ToastUtil.info('正在同步，请稍候…');
-      try {
-        final d = await _svc.syncSource(
-          id,
-          fromPage: int.tryParse(ctrl.text) ?? 1,
-          pages: int.tryParse(pagesCtrl.text) ?? 10,
+    ToastUtil.info('正在同步，请稍候…');
+    try {
+      final d = await _svc.syncSource(
+        id,
+        fromPage: int.tryParse(ctrl.text) ?? 1,
+        pages: int.tryParse(pagesCtrl.text) ?? 10,
+      );
+      if (d['throttled'] == true) {
+        ToastUtil.error(
+          '蓝奏云限流中，请等待 1-2 分钟后重试'
+          '（已保留 ${d['total']} 条）',
         );
-        if (d['throttled'] == true) {
-          ToastUtil.error(
-            '蓝奏云限流中，请等待 1-2 分钟后重试'
-            '（已保留 ${d['total']} 条）',
-          );
-        } else {
-          final next = (d['last_page'] ?? 0) as int;
-          final more = d['has_more'] == true;
-          ToastUtil.success(
-            '已同步 ${d['total']} 条'
-            '${more ? '，可继续从第 ${next + 1} 页同步' : ''}',
-          );
-        }
-        _load();
-      } catch (e) {
-        ToastUtil.error(ErrText.of(e));
+      } else {
+        final next = (d['last_page'] ?? 0) as int;
+        final more = d['has_more'] == true;
+        ToastUtil.success(
+          '已同步 ${d['total']} 条'
+          '${more ? '，可继续从第 ${next + 1} 页同步' : ''}',
+        );
       }
+      _load();
+    } catch (e) {
+      ToastUtil.error(ErrText.of(e));
+    }
     } finally {
-      // ★ 弹窗已关，输入框不再需要，立即释放
       _disposeEditCtrls();
     }
   }
@@ -1261,135 +1259,135 @@ class _AdminContentTabState extends State<AdminContentTab>
   }
 
   Future<void> _editReferral(Map? r) async {
+    // ★ 1130：弹窗里的 controller 用完统一释放
     try {
-      final titleCtrl = TextEditingController(text: '${r?['title'] ?? ''}');
-      _editCtrls.add(titleCtrl);
-      final contentCtrl = TextEditingController(text: '${r?['content'] ?? ''}');
-      _editCtrls.add(contentCtrl);
-      final imgCtrl = TextEditingController(text: '${r?['image'] ?? ''}');
-      _editCtrls.add(imgCtrl);
-      final urlCtrl = TextEditingController(text: '${r?['url'] ?? ''}');
-      _editCtrls.add(urlCtrl);
-      String type = '${r?['type'] ?? 'no'}';
-      bool uploading = false;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setD) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(R.md),
-              ),
-              title: Text(r == null ? '新增推荐位' : '编辑推荐位'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: titleCtrl,
-                      decoration: const InputDecoration(labelText: '标题'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: contentCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(labelText: '简介'),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: imgCtrl,
-                            decoration: const InputDecoration(
-                              labelText: '封面图 URL',
-                            ),
+    final titleCtrl = TextEditingController(text: '${r?['title'] ?? ''}');
+    _editCtrls.add(titleCtrl);
+    final contentCtrl = TextEditingController(text: '${r?['content'] ?? ''}');
+    _editCtrls.add(contentCtrl);
+    final imgCtrl = TextEditingController(text: '${r?['image'] ?? ''}');
+    _editCtrls.add(imgCtrl);
+    final urlCtrl = TextEditingController(text: '${r?['url'] ?? ''}');
+    _editCtrls.add(urlCtrl);
+    String type = '${r?['type'] ?? 'no'}';
+    bool uploading = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(R.md),
+            ),
+            title: Text(r == null ? '新增推荐位' : '编辑推荐位'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(labelText: '标题'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: contentCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(labelText: '简介'),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: imgCtrl,
+                          decoration: const InputDecoration(
+                            labelText: '封面图 URL',
                           ),
                         ),
-                        IconButton(
-                          icon: uploading
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Lz.image, size: 21),
-                          onPressed: uploading
-                              ? null
-                              : () async {
-                                  try {
-                                    final p = await ImagePicker().pickImage(
-                                      source: ImageSource.gallery,
-                                      imageQuality: 85,
-                                    );
-                                    if (p == null) return;
-                                    setD(() => uploading = true);
-                                    final url = await _svc.uploadImage(
-                                      File(p.path),
-                                    );
-                                    setD(() {
-                                      imgCtrl.text = url;
-                                      uploading = false;
-                                    });
-                                  } catch (_) {
-                                    setD(() => uploading = false);
-                                  }
-                                },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      initialValue: type,
-                      decoration: const InputDecoration(labelText: '点击行为'),
-                      items: const [
-                        DropdownMenuItem(value: 'no', child: Text('不跳转')),
-                        DropdownMenuItem(value: 'url', child: Text('跳转网址')),
-                      ],
-                      onChanged: (v) => setD(() => type = v ?? 'no'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: urlCtrl,
-                      decoration: const InputDecoration(labelText: '跳转网址'),
-                    ),
-                  ],
-                ),
+                      ),
+                      IconButton(
+                        icon: uploading
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Lz.image, size: 21),
+                        onPressed: uploading
+                            ? null
+                            : () async {
+                                try {
+                                  final p = await ImagePicker().pickImage(
+                                    source: ImageSource.gallery,
+                                    imageQuality: 85,
+                                  );
+                                  if (p == null) return;
+                                  setD(() => uploading = true);
+                                  final url = await _svc.uploadImage(
+                                    File(p.path),
+                                  );
+                                  setD(() {
+                                    imgCtrl.text = url;
+                                    uploading = false;
+                                  });
+                                } catch (_) {
+                                  setD(() => uploading = false);
+                                }
+                              },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: type,
+                    decoration: const InputDecoration(labelText: '点击行为'),
+                    items: const [
+                      DropdownMenuItem(value: 'no', child: Text('不跳转')),
+                      DropdownMenuItem(value: 'url', child: Text('跳转网址')),
+                    ],
+                    onChanged: (v) => setD(() => type = v ?? 'no'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: urlCtrl,
+                    decoration: const InputDecoration(labelText: '跳转网址'),
+                  ),
+                ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Get.back(result: false),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  onPressed: () => Get.back(result: true),
-                  child: const Text('保存'),
-                ),
-              ],
-            );
-          },
-        ),
-      );
-      if (ok != true) return;
-      try {
-        await _svc.saveReferral({
-          'id': r?['id'] ?? 0,
-          'title': titleCtrl.text.trim(),
-          'content': contentCtrl.text.trim(),
-          'image': imgCtrl.text.trim(),
-          'type': type,
-          'url': urlCtrl.text.trim(),
-          'switch': 1,
-        });
-        ToastUtil.success('保存成功');
-        _load();
-      } catch (e) {
-        ToastUtil.error(ErrText.of(e));
-      }
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Get.back(result: false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Get.back(result: true),
+                child: const Text('保存'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _svc.saveReferral({
+        'id': r?['id'] ?? 0,
+        'title': titleCtrl.text.trim(),
+        'content': contentCtrl.text.trim(),
+        'image': imgCtrl.text.trim(),
+        'type': type,
+        'url': urlCtrl.text.trim(),
+        'switch': 1,
+      });
+      ToastUtil.success('保存成功');
+      _load();
+    } catch (e) {
+      ToastUtil.error(ErrText.of(e));
+    }
     } finally {
-      // ★ 弹窗已关，输入框不再需要，立即释放
       _disposeEditCtrls();
     }
   }
@@ -1487,102 +1485,102 @@ class _AdminContentTabState extends State<AdminContentTab>
   }
 
   Future<void> _editVersion(Map? v) async {
+    // ★ 1130：弹窗里的 controller 用完统一释放
     try {
-      final verCtrl = TextEditingController(text: '${v?['version'] ?? ''}');
-      _editCtrls.add(verCtrl);
-      final titleCtrl = TextEditingController(text: '${v?['title'] ?? ''}');
-      _editCtrls.add(titleCtrl);
-      final contentCtrl = TextEditingController(text: '${v?['content'] ?? ''}');
-      _editCtrls.add(contentCtrl);
-      final urlCtrl = TextEditingController(text: '${v?['dow_url'] ?? ''}');
-      _editCtrls.add(urlCtrl);
-      bool forced = '${v?['forced_switch'] ?? 0}' == '1';
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setD) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(R.md),
-              ),
-              title: Text(v == null ? '发布新版本' : '编辑版本'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: verCtrl,
-                      decoration: const InputDecoration(
-                        labelText: '版本号',
-                        hintText: '如 v1.1.0',
+    final verCtrl = TextEditingController(text: '${v?['version'] ?? ''}');
+    _editCtrls.add(verCtrl);
+    final titleCtrl = TextEditingController(text: '${v?['title'] ?? ''}');
+    _editCtrls.add(titleCtrl);
+    final contentCtrl = TextEditingController(text: '${v?['content'] ?? ''}');
+    _editCtrls.add(contentCtrl);
+    final urlCtrl = TextEditingController(text: '${v?['dow_url'] ?? ''}');
+    _editCtrls.add(urlCtrl);
+    bool forced = '${v?['forced_switch'] ?? 0}' == '1';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(R.md),
+            ),
+            title: Text(v == null ? '发布新版本' : '编辑版本'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: verCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '版本号',
+                      hintText: '如 v1.1.0',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(labelText: '版本标题'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: contentCtrl,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText: '更新说明(支持 HTML)',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: urlCtrl,
+                    decoration: const InputDecoration(labelText: '下载地址'),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text('强制更新', style: TextStyle(fontSize: 13.5)),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: titleCtrl,
-                      decoration: const InputDecoration(labelText: '版本标题'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: contentCtrl,
-                      maxLines: 4,
-                      decoration: const InputDecoration(
-                        labelText: '更新说明(支持 HTML)',
+                      Switch(
+                        value: forced,
+                        activeThumbColor: C.brand,
+                        onChanged: (x) => setD(() => forced = x),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: urlCtrl,
-                      decoration: const InputDecoration(labelText: '下载地址'),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text('强制更新', style: TextStyle(fontSize: 13.5)),
-                        ),
-                        Switch(
-                          value: forced,
-                          activeThumbColor: C.brand,
-                          onChanged: (x) => setD(() => forced = x),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Get.back(result: false),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  onPressed: () => Get.back(result: true),
-                  child: const Text('发布'),
-                ),
-              ],
-            );
-          },
-        ),
-      );
-      if (ok != true) return;
-      try {
-        await _svc.saveVersion({
-          'id': v?['id'] ?? 0,
-          'version': verCtrl.text.trim(),
-          'title': titleCtrl.text.trim(),
-          'content': contentCtrl.text.trim(),
-          'dow_url': urlCtrl.text.trim(),
-          'forced_switch': forced ? 1 : 0,
-          'enable_switch': 1,
-        });
-        ToastUtil.success('保存成功');
-        _load();
-      } catch (e) {
-        ToastUtil.error(ErrText.of(e));
-      }
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Get.back(result: false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Get.back(result: true),
+                child: const Text('发布'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _svc.saveVersion({
+        'id': v?['id'] ?? 0,
+        'version': verCtrl.text.trim(),
+        'title': titleCtrl.text.trim(),
+        'content': contentCtrl.text.trim(),
+        'dow_url': urlCtrl.text.trim(),
+        'forced_switch': forced ? 1 : 0,
+        'enable_switch': 1,
+      });
+      ToastUtil.success('保存成功');
+      _load();
+    } catch (e) {
+      ToastUtil.error(ErrText.of(e));
+    }
     } finally {
-      // ★ 弹窗已关，输入框不再需要，立即释放
       _disposeEditCtrls();
     }
   }
@@ -1659,76 +1657,76 @@ class _AdminContentTabState extends State<AdminContentTab>
   }
 
   Future<void> _genCards() async {
+    // ★ 1130：弹窗里的 controller 用完统一释放
     try {
-      final countCtrl = TextEditingController(text: '10');
-      _editCtrls.add(countCtrl);
-      final valueCtrl = TextEditingController(text: '30');
-      _editCtrls.add(valueCtrl);
-      String type = 'vip';
-      final ok = await Get.dialog<bool>(
-        AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(R.md),
-          ),
-          title: const Text('批量生成卡密'),
-          content: StatefulBuilder(
-            builder: (ctx, setD) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: countCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: '生成数量'),
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: type,
-                    decoration: const InputDecoration(labelText: '卡密类型'),
-                    items: const [
-                      DropdownMenuItem(value: 'vip', child: Text('会员时长(天)')),
-                      DropdownMenuItem(value: 'score', child: Text('积分')),
-                    ],
-                    onChanged: (v) => setD(() => type = v ?? 'vip'),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: valueCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: type == 'vip' ? '会员天数' : '积分数量',
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Get.back(result: false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Get.back(result: true),
-              child: const Text('生成'),
-            ),
-          ],
+    final countCtrl = TextEditingController(text: '10');
+    _editCtrls.add(countCtrl);
+    final valueCtrl = TextEditingController(text: '30');
+    _editCtrls.add(valueCtrl);
+    String type = 'vip';
+    final ok = await Get.dialog<bool>(
+      AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(R.md),
         ),
+        title: const Text('批量生成卡密'),
+        content: StatefulBuilder(
+          builder: (ctx, setD) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: countCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: '生成数量'),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: type,
+                  decoration: const InputDecoration(labelText: '卡密类型'),
+                  items: const [
+                    DropdownMenuItem(value: 'vip', child: Text('会员时长(天)')),
+                    DropdownMenuItem(value: 'score', child: Text('积分')),
+                  ],
+                  onChanged: (v) => setD(() => type = v ?? 'vip'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: valueCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: type == 'vip' ? '会员天数' : '积分数量',
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Get.back(result: false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Get.back(result: true),
+            child: const Text('生成'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _svc.generateCards(
+        int.tryParse(countCtrl.text) ?? 10,
+        type,
+        int.tryParse(valueCtrl.text) ?? 30,
       );
-      if (ok != true) return;
-      try {
-        await _svc.generateCards(
-          int.tryParse(countCtrl.text) ?? 10,
-          type,
-          int.tryParse(valueCtrl.text) ?? 30,
-        );
-        ToastUtil.success('卡密已生成');
-        _load();
-      } catch (e) {
-        ToastUtil.error(ErrText.of(e));
-      }
+      ToastUtil.success('卡密已生成');
+      _load();
+    } catch (e) {
+      ToastUtil.error(ErrText.of(e));
+    }
     } finally {
-      // ★ 弹窗已关，输入框不再需要，立即释放
       _disposeEditCtrls();
     }
   }

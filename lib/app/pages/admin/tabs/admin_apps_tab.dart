@@ -999,854 +999,853 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
 
   /// 分类管理：增 / 改 / 删
   Future<void> _manageCats() async {
+    List<Map<String, dynamic>> cats = [];
     try {
-      List<Map<String, dynamic>> cats = [];
-      try {
-        cats = await _svc.appCats();
-      } catch (e) {
-        ToastUtil.error(ErrText.of(e));
-        return;
-      }
-      if (!mounted) return; // 1107r
-      await showGlassSheet(
-        context: context,
-        isScrollControlled: true,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setS) {
-            Future<void> reload() async {
-              final l = await _svc.appCats();
-              setS(() => cats = l);
-            }
+      cats = await _svc.appCats();
+    } catch (e) {
+      ToastUtil.error(ErrText.of(e));
+      return;
+    }
+    if (!mounted) return; // 1107r
+    await showGlassSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) {
+          Future<void> reload() async {
+            final l = await _svc.appCats();
+            setS(() => cats = l);
+          }
 
-            Future<void> editCat(Map? c) async {
-              final t = TextEditingController(text: '${c?['title'] ?? ''}');
-      _editCtrls.add(t);
-              final w = TextEditingController(text: '${c?['weigh'] ?? 0}');
-      _editCtrls.add(w);
-              await showGlassDialog(
-                context: ctx,
-                builder: (dctx) => AlertDialog(
-                  title: Text(c == null ? '新增分类' : '编辑分类'),
-                  content: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextField(
-                        controller: t,
-                        decoration: const InputDecoration(
-                          labelText: '分类名称',
-                          isDense: true,
-                        ),
+          Future<void> editCat(Map? c) async {
+            final t = TextEditingController(text: '${c?['title'] ?? ''}');
+            _editCtrls.add(t);
+            final w = TextEditingController(text: '${c?['weigh'] ?? 0}');
+            _editCtrls.add(w);
+            await showGlassDialog(
+              context: ctx,
+              builder: (dctx) => AlertDialog(
+                title: Text(c == null ? '新增分类' : '编辑分类'),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: t,
+                      decoration: const InputDecoration(
+                        labelText: '分类名称',
+                        isDense: true,
                       ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: w,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: '权重（越大越靠前）',
-                          isDense: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(dctx),
-                      child: const Text('取消'),
                     ),
-                    FilledButton(
-                      onPressed: () async {
-                        if (t.text.trim().isEmpty) return;
-                        Navigator.pop(dctx);
-                        final ok = await AppAction.act(
-                          () => _svc.saveCat({
-                            'id': c?['id'] ?? 0,
-                            'title': t.text.trim(),
-                            'weigh': int.tryParse(w.text) ?? 0,
-                          }),
-                          loading: '保存中…',
-                          success: '已保存',
-                        );
-                        if (ok) await reload();
-                      },
-                      child: const Text('保存'),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: w,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: '权重（越大越靠前）',
+                        isDense: true,
+                      ),
                     ),
                   ],
                 ),
-              );
-            }
-
-            Future<void> delCat(Map c) async {
-              final ok = await Get.dialog<bool>(
-                AlertDialog(
-                  title: const Text('删除分类'),
-                  content: Text('确定删除「${c['title']}」吗？该分类下的软件会变成未分类。'),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Get.back(result: false),
-                      child: const Text('取消'),
-                    ),
-                    FilledButton(
-                      onPressed: () => Get.back(result: true),
-                      child: const Text('删除'),
-                    ),
-                  ],
-                ),
-              );
-              if (ok != true) return;
-              try {
-                await _svc.deleteCat(int.tryParse('${c['id']}') ?? 0);
-                ToastUtil.success('已删除');
-                await reload();
-              } catch (e) {
-                ToastUtil.error(ErrText.of(e));
-              }
-            }
-
-            return Container(
-              height: MediaQuery.of(ctx).size.height * 0.72,
-              decoration: BoxDecoration(
-                color: Theme.of(ctx).brightness == Brightness.dark
-                    ? C.bg1
-                    : Colors.white,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(R.xl),
-                ),
-              ),
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Lz.shapes,
-                        color: C.violet,
-                        size: 21,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '分类管理',
-                        style: Ty.h2.copyWith(fontSize: 17, color: ctx.t1),
-                      ),
-                      const Spacer(),
-                      SoftButton(
-                        label: '新增分类',
-                        icon: Lz.plus,
-                        height: 36,
-                        onPressed: () => editCat(null),
-                      ),
-                    ],
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dctx),
+                    child: const Text('取消'),
                   ),
-                  const SizedBox(height: 10),
-                  Expanded(
-                    child: cats.isEmpty
-                        ? AppEmpty(icon: Lz.inbox, title: '暂无分类，点击右上角新增')
-                        : ListView.separated(
-                            itemCount: cats.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 8),
-                            itemBuilder: (_, i) {
-                              final c = cats[i];
-                              return AdCard(
-                                padding: const EdgeInsets.all(12),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            '${c['title']}',
-                                            style: Ty.h3.copyWith(
-                                              fontSize: 14.5,
-                                              color: ctx.t1,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            '权重 ${c['weigh'] ?? 0} · ${c['count'] ?? 0} 款软件',
-                                            style: Ty.tiny.copyWith(
-                                              color: ctx.t3,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    IconButton(
-                                      icon: Icon(
-                                        Lz.pencil,
-                                        size: 19,
-                                        color: C.brand,
-                                      ),
-                                      onPressed: () => editCat(c),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(
-                                        Lz.trash2,
-                                        size: 19,
-                                        color: C.danger,
-                                      ),
-                                      onPressed: () => delCat(c),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
+                  FilledButton(
+                    onPressed: () async {
+                      if (t.text.trim().isEmpty) return;
+                      Navigator.pop(dctx);
+                      final ok = await AppAction.act(
+                        () => _svc.saveCat({
+                          'id': c?['id'] ?? 0,
+                          'title': t.text.trim(),
+                          'weigh': int.tryParse(w.text) ?? 0,
+                        }),
+                        loading: '保存中…',
+                        success: '已保存',
+                      );
+                      if (ok) await reload();
+                    },
+                    child: const Text('保存'),
                   ),
                 ],
               ),
             );
-          },
-        ),
-      );
-      _load();
-    }
+          }
 
-    Future<void> _del(Map a) async {
-      final ok = await Get.dialog<bool>(
-        AlertDialog(
-          title: const Text('删除软件'),
-          content: Text('确定删除「${a['title']}」吗？'),
-          actions: [
-            TextButton(
-              onPressed: () => Get.back(result: false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Get.back(result: true),
-              child: const Text('删除'),
-            ),
-          ],
-        ),
-      );
-      if (ok != true) return;
-      try {
-        await _svc.deleteApp(int.tryParse('${a['id']}') ?? 0);
-        ToastUtil.success('已删除');
-        _load();
-      } catch (e) {
-        ToastUtil.error(ErrText.of(e));
-      }
-    }
-
-    Future<void> _edit(Map? a) async {
-      List<Map<String, dynamic>> cats = [];
-      try {
-        cats = await _svc.appCats();
-      } catch (_) {}
-
-      final title = TextEditingController(text: '${a?['title'] ?? ''}');
-      _editCtrls.add(title);
-      final url = TextEditingController(text: '${a?['url'] ?? ''}');
-      _editCtrls.add(url);
-      final icon = TextEditingController(text: '${a?['icon'] ?? ''}');
-      _editCtrls.add(icon);
-      final size = TextEditingController(text: '${a?['size_str'] ?? ''}');
-      _editCtrls.add(size);
-      final ver = TextEditingController(text: '${a?['version_name'] ?? ''}');
-      _editCtrls.add(ver);
-      final desc = TextEditingController(text: '${a?['description'] ?? ''}');
-      _editCtrls.add(desc);
-      final weigh = TextEditingController(text: '${a?['weigh'] ?? 0}');
-      _editCtrls.add(weigh);
-      final shots = TextEditingController(text: '${a?['screenshots'] ?? ''}');
-      _editCtrls.add(shots);
-      String provider = '${a?['provider'] ?? 'lzy'}';
-      String filePath = '${a?['file_path'] ?? ''}';
-      int catId = int.tryParse('${a?['cat_id'] ?? 0}') ?? 0;
-      bool isVip = '${a?['is_vip'] ?? 0}' == '1';
-      final vipPrice = TextEditingController(text: '${a?['vip_price'] ?? ''}');
-      _editCtrls.add(vipPrice);
-      // ★ 1014：置顶 / 打开方式 / 后台备注
-      bool isTop = '${a?['is_top'] ?? 0}' == '1';
-      String urlType = ('${a?['url_type'] ?? 'apk'}').isEmpty
-          ? 'apk'
-          : '${a?['url_type']}';
-      final adminNote = TextEditingController(text: '${a?['admin_note'] ?? ''}');
-      _editCtrls.add(adminNote);
-
-      if (!mounted) return; // 1107r
-      await showGlassSheet(
-        context: context,
-        isScrollControlled: true,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setS) {
-            bool saving = false;
-            bool parsing = false;
-            String err = '';
-            String okTip = '';
-
-            /// 自动解析（蓝奏云链接 → 名称/大小/图标/描述/版本）
-            Future<void> doParse() async {
-              if (url.text.trim().isEmpty) {
-                setS(() => err = '请先填写蓝奏云链接');
-                return;
-              }
-              setS(() {
-                parsing = true;
-                err = '';
-                okTip = '';
-              });
-              try {
-                final d = await _svc.parse(type: 'lzy', url: url.text.trim());
-                setS(() {
-                  parsing = false;
-                  if ((d['name'] ?? '').toString().isNotEmpty &&
-                      title.text.isEmpty) {
-                    title.text = d['name'].toString().replaceAll('.apk', '');
-                  }
-                  if ((d['size_str'] ?? '').toString().isNotEmpty) {
-                    size.text = d['size_str'].toString();
-                  }
-                  if ((d['icon'] ?? '').toString().isNotEmpty) {
-                    icon.text = d['icon'].toString();
-                  }
-                  if ((d['description'] ?? '').toString().isNotEmpty) {
-                    desc.text = d['description'].toString();
-                  }
-                  if ((d['version'] ?? '').toString().isNotEmpty) {
-                    ver.text = d['version'].toString();
-                  }
-                  okTip = '解析成功，已自动填充信息 ✅';
-                });
-              } catch (e) {
-                setS(() {
-                  parsing = false;
-                  err = ErrText.of(e);
-                });
-              }
-            }
-
-            return Container(
-              height: MediaQuery.of(ctx).size.height * 0.9,
-              decoration: BoxDecoration(
-                color: Theme.of(ctx).brightness == Brightness.dark
-                    ? C.bg1
-                    : Colors.white,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(R.xl),
-                ),
-              ),
-              padding: EdgeInsets.only(
-                left: 16,
-                right: 16,
-                top: 16,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        a == null ? '新增软件' : '编辑软件',
-                        style: Ty.h2.copyWith(
-                          fontSize: 17,
-                          color: Theme.of(ctx).brightness == Brightness.dark
-                              ? C.t1
-                              : C.lt1,
-                        ),
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        icon: const Icon(Lz.x, size: 20),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
+          Future<void> delCat(Map c) async {
+            final ok = await Get.dialog<bool>(
+              AlertDialog(
+                title: const Text('删除分类'),
+                content: Text('确定删除「${c['title']}」吗？该分类下的软件会变成未分类。'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Get.back(result: false),
+                    child: const Text('取消'),
                   ),
-                  Expanded(
-                    child: ListView(
-                      children: [
-                        // ===== 来源选择 =====
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Row(
-                            children: [
-                              ChoiceChip(
-                                label: const Text('蓝奏云链接'),
-                                selected: provider == 'lzy',
-                                onSelected: (_) => setS(() => provider = 'lzy'),
-                              ),
-                              const SizedBox(width: 8),
-                              ChoiceChip(
-                                label: const Text('服务器文件'),
-                                selected: provider == 'local',
-                                onSelected: (_) => setS(() => provider = 'local'),
-                              ),
-                            ],
-                          ),
-                        ),
+                  FilledButton(
+                    onPressed: () => Get.back(result: true),
+                    child: const Text('删除'),
+                  ),
+                ],
+              ),
+            );
+            if (ok != true) return;
+            try {
+              await _svc.deleteCat(int.tryParse('${c['id']}') ?? 0);
+              ToastUtil.success('已删除');
+              await reload();
+            } catch (e) {
+              ToastUtil.error(ErrText.of(e));
+            }
+          }
 
-                        // ===== 蓝奏云：链接 + 一键解析 =====
-                        if (provider == 'lzy') ...[
-                          TextField(
-                            controller: url,
-                            style: const TextStyle(fontSize: 13.5),
-                            decoration: InputDecoration(
-                              labelText: '蓝奏云分享链接',
-                              hintText: 'https://xxx.lanzoup.com/xxxx',
-                              isDense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 12,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              suffixIcon: IconButton(
-                                tooltip: '自动解析软件信息',
-                                icon: parsing
-                                    ? const SizedBox(
-                                        width: 17,
-                                        height: 17,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Lz.wand2, size: 19),
-                                onPressed: parsing ? null : doParse,
-                              ),
-                            ),
-                            onChanged: (v) {},
-                          ),
-                          const SizedBox(height: 8),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 40,
-                            child: OutlinedButton.icon(
-                              onPressed: parsing ? null : doParse,
-                              icon: const Icon(
-                                Lz.downloadCloud,
-                                size: 17,
-                              ),
-                              label: Text(
-                                parsing ? '正在解析…' : '自动解析软件信息（名称/大小/图标/版本）',
-                                style: const TextStyle(fontSize: 13),
-                              ),
-                            ),
-                          ),
-                        ],
-
-                        // ===== 本地文件：上传 =====
-                        if (provider == 'local') ...[
-                          SizedBox(
-                            width: double.infinity,
-                            height: 44,
-                            child: OutlinedButton.icon(
-                              onPressed: () async {
-                                try {
-                                  final picked = await FilePicker.platform
-                                      .pickFiles(withData: false);
-                                  if (picked == null || picked.files.isEmpty)
-                                    return;
-                                  final f = picked.files.first;
-                                  setS(() {
-                                    parsing = true;
-                                    err = '';
-                                  });
-                                  final d = await _svc.uploadFile(File(f.path!));
-                                  setS(() {
-                                    parsing = false;
-                                    filePath = '${d['file_path'] ?? ''}';
-                                    if ((d['name'] ?? '').toString().isNotEmpty) {
-                                      title.text = '${d['name']}';
-                                    }
-                                    if ((d['size_str'] ?? '')
-                                        .toString()
-                                        .isNotEmpty) {
-                                      size.text = '${d['size_str']}';
-                                    }
-                                    okTip = '上传成功，已自动填充信息 ✅';
-                                  });
-                                } catch (e) {
-                                  setS(() {
-                                    parsing = false;
-                                    err = e.toString().replaceFirst(
-                                      'Exception: ',
-                                      '',
-                                    );
-                                  });
-                                }
-                              },
-                              icon: const Icon(Lz.upload, size: 17),
-                              label: Text(
-                                parsing
-                                    ? '上传中…'
-                                    : (filePath.isEmpty
-                                          ? '选择并上传安装包'
-                                          : '已上传 ✓ 点击重选'),
-                                style: const TextStyle(fontSize: 13),
-                              ),
-                            ),
-                          ),
-                          if (filePath.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Text(
-                                '文件路径：$filePath',
-                                style: Ty.tiny.copyWith(color: context.t3),
-                              ),
-                            ),
-                        ],
-
-                        if (okTip.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 10),
-                            child: Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 9,
-                              ),
-                              decoration: BoxDecoration(
-                                color: C.success.withAlpha(
-                                  context.isDark ? 40 : 22,
-                                ),
-                                borderRadius: BorderRadius.circular(R.sm),
-                              ),
-                              child: Text(
-                                okTip,
-                                style: Ty.small.copyWith(color: C.success),
-                              ),
-                            ),
-                          ),
-
-                        const SizedBox(height: 14),
-                        Text(
-                          '基础信息',
-                          style: Ty.h3.copyWith(fontSize: 13, color: context.t3),
-                        ),
-                        const SizedBox(height: 8),
-                        _field('软件名称 *', title),
-                        // 图标：URL + 上传
-                        Row(
-                          children: [
-                            Expanded(child: _field('图标 URL', icon)),
-                            IconButton(
-                              tooltip: '上传图标',
-                              icon: const Icon(
-                                Icons.add_photo_alternate_outlined,
-                                size: 21,
-                              ),
-                              onPressed: () async {
-                                try {
-                                  final picked = await ImagePicker().pickImage(
-                                    source: ImageSource.gallery,
-                                    imageQuality: 85,
-                                  );
-                                  if (picked == null) return;
-                                  setS(() => parsing = true);
-                                  final url = await _svc.uploadImage(
-                                    File(picked.path),
-                                  );
-                                  setS(() {
-                                    icon.text = url;
-                                    parsing = false;
-                                    okTip = '图标上传成功 ✅';
-                                  });
-                                } catch (e) {
-                                  setS(() {
-                                    parsing = false;
-                                    err = e.toString().replaceFirst(
-                                      'Exception: ',
-                                      '',
-                                    );
-                                  });
-                                }
-                              },
-                            ),
-                          ],
-                        ),
-                        _field('文件大小', size),
-                        _field('版本号', ver),
-                        _field('软件描述', desc, maxLines: 3),
-                        Row(
-                          children: [
-                            Expanded(child: _field('截图 URL（逗号分隔）', shots)),
-                            IconButton(
-                              tooltip: '上传截图（可多选）',
-                              icon: const Icon(
-                                Icons.collections_outlined,
-                                size: 21,
-                              ),
-                              onPressed: () async {
-                                try {
-                                  final picked = await ImagePicker()
-                                      .pickMultiImage(imageQuality: 80);
-                                  if (picked.isEmpty) return;
-                                  setS(() => parsing = true);
-                                  final urls = <String>[];
-                                  for (final f in picked) {
-                                    urls.add(
-                                      await _svc.uploadImage(File(f.path)),
-                                    );
-                                  }
-                                  final cur = shots.text.trim();
-                                  shots.text = cur.isEmpty
-                                      ? urls.join(',')
-                                      : '$cur,${urls.join(',')}';
-                                  setS(() {
-                                    parsing = false;
-                                    okTip = '已上传 ${urls.length} 张截图 ✅';
-                                  });
-                                } catch (e) {
-                                  setS(() {
-                                    parsing = false;
-                                    err = e.toString().replaceFirst(
-                                      'Exception: ',
-                                      '',
-                                    );
-                                  });
-                                }
-                              },
-                            ),
-                          ],
-                        ),
-
-                        // ===== 会员专享 + 付费设置 =====
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          margin: const EdgeInsets.only(bottom: 12),
-                          decoration: BoxDecoration(
-                            color: C.gold.withAlpha(context.isDark ? 34 : 20),
-                            borderRadius: BorderRadius.circular(R.sm),
-                            border: Border.all(color: C.gold.withAlpha(90)),
-                          ),
-                          child: Column(
-                            children: [
-                              Row(
+          return Container(
+            height: MediaQuery.of(ctx).size.height * 0.72,
+            decoration: BoxDecoration(
+              color: Theme.of(ctx).brightness == Brightness.dark
+                  ? C.bg1
+                  : Colors.white,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(R.xl),
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Lz.shapes,
+                      color: C.violet,
+                      size: 21,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '分类管理',
+                      style: Ty.h2.copyWith(fontSize: 17, color: ctx.t1),
+                    ),
+                    const Spacer(),
+                    SoftButton(
+                      label: '新增分类',
+                      icon: Lz.plus,
+                      height: 36,
+                      onPressed: () => editCat(null),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: cats.isEmpty
+                      ? AppEmpty(icon: Lz.inbox, title: '暂无分类，点击右上角新增')
+                      : ListView.separated(
+                          itemCount: cats.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 8),
+                          itemBuilder: (_, i) {
+                            final c = cats[i];
+                            return AdCard(
+                              padding: const EdgeInsets.all(12),
+                              child: Row(
                                 children: [
-                                  const Icon(
-                                    Lz.crown,
-                                    size: 18,
-                                    color: C.gold,
-                                  ),
-                                  const SizedBox(width: 8),
                                   Expanded(
-                                    child: Text(
-                                      '会员专享资源',
-                                      style: Ty.h3.copyWith(
-                                        fontSize: 13.5,
-                                        color: C.gold,
-                                      ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${c['title']}',
+                                          style: Ty.h3.copyWith(
+                                            fontSize: 14.5,
+                                            color: ctx.t1,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '权重 ${c['weigh'] ?? 0} · ${c['count'] ?? 0} 款软件',
+                                          style: Ty.tiny.copyWith(
+                                            color: ctx.t3,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                  Switch(
-                                    value: isVip,
-                                    activeThumbColor: C.gold,
-                                    onChanged: (v) => setS(() => isVip = v),
+                                  IconButton(
+                                    icon: Icon(
+                                      Lz.pencil,
+                                      size: 19,
+                                      color: C.brand,
+                                    ),
+                                    onPressed: () => editCat(c),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(
+                                      Lz.trash2,
+                                      size: 19,
+                                      color: C.danger,
+                                    ),
+                                    onPressed: () => delCat(c),
                                   ),
                                 ],
                               ),
-                              Text(
-                                '开启后，非会员下载时会提示开通会员',
-                                style: Ty.tiny.copyWith(color: context.t3),
-                              ),
-                              const SizedBox(height: 10),
-                              // ★ 会员价独立于「会员专享」开关：
-                              //   只要填了价格（>0），非会员就必须「余额购买」才能下载。
-                              //   （以前只勾会员专享才显示价格框，导致设了价也白设）
-                              _field('会员价 / 购买价（¥，填了即需付费，留空=免费）', vipPrice),
-                              Text(
-                                '填了价格后：会员可免费下，非会员需用余额购买',
-                                style: Ty.tiny.copyWith(color: context.t3),
-                              ),
-                            ],
-                          ),
+                            );
+                          },
                         ),
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: DropdownButtonFormField<int>(
-                            initialValue: catId,
-                            decoration: const InputDecoration(
-                              labelText: '所属分类',
-                              border: OutlineInputBorder(),
-                              isDense: true,
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    _load();
+  }
+
+  Future<void> _del(Map a) async {
+    final ok = await Get.dialog<bool>(
+      AlertDialog(
+        title: const Text('删除软件'),
+        content: Text('确定删除「${a['title']}」吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Get.back(result: false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Get.back(result: true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _svc.deleteApp(int.tryParse('${a['id']}') ?? 0);
+      ToastUtil.success('已删除');
+      _load();
+    } catch (e) {
+      ToastUtil.error(ErrText.of(e));
+    }
+  }
+
+  Future<void> _edit(Map? a) async {
+    // ★ 1130：弹窗里的 controller 用完统一释放
+    try {
+    List<Map<String, dynamic>> cats = [];
+    try {
+      cats = await _svc.appCats();
+    } catch (_) {}
+
+    final title = TextEditingController(text: '${a?['title'] ?? ''}');
+    _editCtrls.add(title);
+    final url = TextEditingController(text: '${a?['url'] ?? ''}');
+    _editCtrls.add(url);
+    final icon = TextEditingController(text: '${a?['icon'] ?? ''}');
+    _editCtrls.add(icon);
+    final size = TextEditingController(text: '${a?['size_str'] ?? ''}');
+    _editCtrls.add(size);
+    final ver = TextEditingController(text: '${a?['version_name'] ?? ''}');
+    _editCtrls.add(ver);
+    final desc = TextEditingController(text: '${a?['description'] ?? ''}');
+    _editCtrls.add(desc);
+    final weigh = TextEditingController(text: '${a?['weigh'] ?? 0}');
+    _editCtrls.add(weigh);
+    final shots = TextEditingController(text: '${a?['screenshots'] ?? ''}');
+    _editCtrls.add(shots);
+    String provider = '${a?['provider'] ?? 'lzy'}';
+    String filePath = '${a?['file_path'] ?? ''}';
+    int catId = int.tryParse('${a?['cat_id'] ?? 0}') ?? 0;
+    bool isVip = '${a?['is_vip'] ?? 0}' == '1';
+    final vipPrice = TextEditingController(text: '${a?['vip_price'] ?? ''}');
+    _editCtrls.add(vipPrice);
+    // ★ 1014：置顶 / 打开方式 / 后台备注
+    bool isTop = '${a?['is_top'] ?? 0}' == '1';
+    String urlType = ('${a?['url_type'] ?? 'apk'}').isEmpty
+        ? 'apk'
+        : '${a?['url_type']}';
+    final adminNote = TextEditingController(text: '${a?['admin_note'] ?? ''}');
+    _editCtrls.add(adminNote);
+
+    if (!mounted) return; // 1107r
+    await showGlassSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) {
+          bool saving = false;
+          bool parsing = false;
+          String err = '';
+          String okTip = '';
+
+          /// 自动解析（蓝奏云链接 → 名称/大小/图标/描述/版本）
+          Future<void> doParse() async {
+            if (url.text.trim().isEmpty) {
+              setS(() => err = '请先填写蓝奏云链接');
+              return;
+            }
+            setS(() {
+              parsing = true;
+              err = '';
+              okTip = '';
+            });
+            try {
+              final d = await _svc.parse(type: 'lzy', url: url.text.trim());
+              setS(() {
+                parsing = false;
+                if ((d['name'] ?? '').toString().isNotEmpty &&
+                    title.text.isEmpty) {
+                  title.text = d['name'].toString().replaceAll('.apk', '');
+                }
+                if ((d['size_str'] ?? '').toString().isNotEmpty) {
+                  size.text = d['size_str'].toString();
+                }
+                if ((d['icon'] ?? '').toString().isNotEmpty) {
+                  icon.text = d['icon'].toString();
+                }
+                if ((d['description'] ?? '').toString().isNotEmpty) {
+                  desc.text = d['description'].toString();
+                }
+                if ((d['version'] ?? '').toString().isNotEmpty) {
+                  ver.text = d['version'].toString();
+                }
+                okTip = '解析成功，已自动填充信息 ✅';
+              });
+            } catch (e) {
+              setS(() {
+                parsing = false;
+                err = ErrText.of(e);
+              });
+            }
+          }
+
+          return Container(
+            height: MediaQuery.of(ctx).size.height * 0.9,
+            decoration: BoxDecoration(
+              color: Theme.of(ctx).brightness == Brightness.dark
+                  ? C.bg1
+                  : Colors.white,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(R.xl),
+              ),
+            ),
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: 16,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      a == null ? '新增软件' : '编辑软件',
+                      style: Ty.h2.copyWith(
+                        fontSize: 17,
+                        color: Theme.of(ctx).brightness == Brightness.dark
+                            ? C.t1
+                            : C.lt1,
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      icon: const Icon(Lz.x, size: 20),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+                Expanded(
+                  child: ListView(
+                    children: [
+                      // ===== 来源选择 =====
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Row(
+                          children: [
+                            ChoiceChip(
+                              label: const Text('蓝奏云链接'),
+                              selected: provider == 'lzy',
+                              onSelected: (_) => setS(() => provider = 'lzy'),
                             ),
-                            items: [
-                              const DropdownMenuItem(
-                                value: 0,
-                                child: Text('未分类'),
-                              ),
-                              ...cats.map(
-                                (c) => DropdownMenuItem(
-                                  value: int.tryParse('${c['id']}') ?? 0,
-                                  child: Text('${c['title']}'),
-                                ),
-                              ),
-                            ],
-                            onChanged: (v) => setS(() => catId = v ?? 0),
-                          ),
+                            const SizedBox(width: 8),
+                            ChoiceChip(
+                              label: const Text('服务器文件'),
+                              selected: provider == 'local',
+                              onSelected: (_) => setS(() => provider = 'local'),
+                            ),
+                          ],
                         ),
-                        _field('权重（越大越靠前）', weigh),
-                        // ★ 1014 需求2：置顶（置顶优先级高于权重）
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          value: isTop,
-                          activeThumbColor: C.gold,
-                          title: Text(
-                            '置顶该软件',
-                            style: Ty.small.copyWith(color: ctx.t1),
-                          ),
-                          subtitle: Text(
-                            '置顶后固定排在软件列表最前面，优先于权重',
-                            style: Ty.tiny.copyWith(color: ctx.t3),
-                          ),
-                          onChanged: (v) => setS(() => isTop = v),
-                        ),
-                        // ★ 1014 需求3：打开方式（安装包 / 跳浏览器 / 内置网页）
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12, top: 4),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '打开方式',
-                                style: Ty.small.copyWith(color: ctx.t2),
-                              ),
-                              const SizedBox(height: 7),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: _urlTypeOptions()
-                                    .map(
-                                      (o) => ChoiceChip(
-                                        selected: urlType == o.$5,
-                                        onSelected: (_) =>
-                                            setS(() => urlType = o.$5),
-                                        avatar: Icon(o.$1, size: 15, color: o.$3),
-                                        label: Text(
-                                          o.$2,
-                                          style: const TextStyle(fontSize: 12),
-                                        ),
+                      ),
+
+                      // ===== 蓝奏云：链接 + 一键解析 =====
+                      if (provider == 'lzy') ...[
+                        TextField(
+                          controller: url,
+                          style: const TextStyle(fontSize: 13.5),
+                          decoration: InputDecoration(
+                            labelText: '蓝奏云分享链接',
+                            hintText: 'https://xxx.lanzoup.com/xxxx',
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            suffixIcon: IconButton(
+                              tooltip: '自动解析软件信息',
+                              icon: parsing
+                                  ? const SizedBox(
+                                      width: 17,
+                                      height: 17,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
                                       ),
                                     )
-                                    .toList(),
-                              ),
-                              const SizedBox(height: 5),
-                              Text(
-                                urlType == 'apk'
-                                    ? '常规安装包：走下载安装流程'
-                                    : (urlType == 'browser'
-                                          ? '跳转浏览器：点「打开链接」用系统浏览器打开 url'
-                                          : '内置浏览器：点「打开页面」在 App 内打开 url'),
-                                style: Ty.tiny.copyWith(color: ctx.t3),
-                              ),
-                              if (urlType != 'apk')
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: Text(
-                                    '提示：请把网页地址填在上方「蓝奏云分享链接」输入框里',
-                                    style: Ty.tiny.copyWith(color: C.warning),
-                                  ),
-                                ),
-                            ],
+                                  : const Icon(Lz.wand2, size: 19),
+                              onPressed: parsing ? null : doParse,
+                            ),
+                          ),
+                          onChanged: (v) {},
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 40,
+                          child: OutlinedButton.icon(
+                            onPressed: parsing ? null : doParse,
+                            icon: const Icon(
+                              Lz.downloadCloud,
+                              size: 17,
+                            ),
+                            label: Text(
+                              parsing ? '正在解析…' : '自动解析软件信息（名称/大小/图标/版本）',
+                              style: const TextStyle(fontSize: 13),
+                            ),
                           ),
                         ),
-                        // ★ 1014：后台备注（仅后台可见，用户端不展示）
-                        _field('后台备注（仅后台可见）', adminNote),
-                        if (err.isNotEmpty)
+                      ],
+
+                      // ===== 本地文件：上传 =====
+                      if (provider == 'local') ...[
+                        SizedBox(
+                          width: double.infinity,
+                          height: 44,
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              try {
+                                final picked = await FilePicker.platform
+                                    .pickFiles(withData: false);
+                                if (picked == null || picked.files.isEmpty)
+                                  return;
+                                final f = picked.files.first;
+                                setS(() {
+                                  parsing = true;
+                                  err = '';
+                                });
+                                final d = await _svc.uploadFile(File(f.path!));
+                                setS(() {
+                                  parsing = false;
+                                  filePath = '${d['file_path'] ?? ''}';
+                                  if ((d['name'] ?? '').toString().isNotEmpty) {
+                                    title.text = '${d['name']}';
+                                  }
+                                  if ((d['size_str'] ?? '')
+                                      .toString()
+                                      .isNotEmpty) {
+                                    size.text = '${d['size_str']}';
+                                  }
+                                  okTip = '上传成功，已自动填充信息 ✅';
+                                });
+                              } catch (e) {
+                                setS(() {
+                                  parsing = false;
+                                  err = e.toString().replaceFirst(
+                                    'Exception: ',
+                                    '',
+                                  );
+                                });
+                              }
+                            },
+                            icon: const Icon(Lz.upload, size: 17),
+                            label: Text(
+                              parsing
+                                  ? '上传中…'
+                                  : (filePath.isEmpty
+                                        ? '选择并上传安装包'
+                                        : '已上传 ✓ 点击重选'),
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ),
+                        if (filePath.isNotEmpty)
                           Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.only(top: 6),
                             child: Text(
-                              err,
-                              style: Ty.small.copyWith(color: C.danger),
+                              '文件路径：$filePath',
+                              style: Ty.tiny.copyWith(color: context.t3),
                             ),
                           ),
                       ],
-                    ),
-                  ),
-                  PrimaryButton(
-                    label: '保存',
-                    loading: saving,
-                    height: 46,
-                    onPressed: saving
-                        ? null
-                        : () async {
-                            if (title.text.trim().isEmpty) {
-                              setS(() => err = '软件名称不能为空');
-                              return;
-                            }
-                            if (provider == 'lzy' && url.text.trim().isEmpty) {
-                              setS(() => err = '请填写蓝奏云链接');
-                              return;
-                            }
-                            if (provider == 'local' && filePath.isEmpty) {
-                              setS(() => err = '请先上传安装包');
-                              return;
-                            }
-                            setS(() {
-                              saving = true;
-                              err = '';
-                            });
-                            try {
-                              await _svc.saveApp({
-                                'id': a?['id'] ?? 0,
-                                'title': title.text.trim(),
-                                'provider': provider,
-                                'url': url.text.trim(),
-                                'icon': icon.text.trim(),
-                                'size_str': size.text.trim(),
-                                'version_name': ver.text.trim(),
-                                'description': desc.text.trim(),
-                                'screenshots': shots.text.trim(),
-                                'cat_id': catId,
-                                'weigh': int.tryParse(weigh.text) ?? 0,
-                                'enable_switch': 1,
-                                'file_path': filePath,
-                                'is_vip': isVip ? 1 : 0,
-                                'vip_price': vipPrice.text.trim(),
-                                'is_top': isTop ? 1 : 0,
-                                'url_type': urlType,
-                                'admin_note': adminNote.text.trim(),
-                              });
-                              if (ctx.mounted) Navigator.pop(ctx);
-                              ToastUtil.success('保存成功');
-                              _load();
-                            } catch (e) {
-                              setS(() {
-                                saving = false;
-                                err = e.toString().replaceFirst(
-                                  'Exception: ',
-                                  '',
-                                );
-                              });
-                            }
-                          },
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      );
-    }
 
-    Widget _field(String label, TextEditingController ctrl, {int maxLines = 1}) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: TextField(
-          controller: ctrl,
-          maxLines: maxLines,
-          style: const TextStyle(fontSize: 14),
-          decoration: InputDecoration(
-            labelText: label,
-            isDense: true,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 12,
+                      if (okTip.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: C.success.withAlpha(
+                                context.isDark ? 40 : 22,
+                              ),
+                              borderRadius: BorderRadius.circular(R.sm),
+                            ),
+                            child: Text(
+                              okTip,
+                              style: Ty.small.copyWith(color: C.success),
+                            ),
+                          ),
+                        ),
+
+                      const SizedBox(height: 14),
+                      Text(
+                        '基础信息',
+                        style: Ty.h3.copyWith(fontSize: 13, color: context.t3),
+                      ),
+                      const SizedBox(height: 8),
+                      _field('软件名称 *', title),
+                      // 图标：URL + 上传
+                      Row(
+                        children: [
+                          Expanded(child: _field('图标 URL', icon)),
+                          IconButton(
+                            tooltip: '上传图标',
+                            icon: const Icon(
+                              Icons.add_photo_alternate_outlined,
+                              size: 21,
+                            ),
+                            onPressed: () async {
+                              try {
+                                final picked = await ImagePicker().pickImage(
+                                  source: ImageSource.gallery,
+                                  imageQuality: 85,
+                                );
+                                if (picked == null) return;
+                                setS(() => parsing = true);
+                                final url = await _svc.uploadImage(
+                                  File(picked.path),
+                                );
+                                setS(() {
+                                  icon.text = url;
+                                  parsing = false;
+                                  okTip = '图标上传成功 ✅';
+                                });
+                              } catch (e) {
+                                setS(() {
+                                  parsing = false;
+                                  err = e.toString().replaceFirst(
+                                    'Exception: ',
+                                    '',
+                                  );
+                                });
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                      _field('文件大小', size),
+                      _field('版本号', ver),
+                      _field('软件描述', desc, maxLines: 3),
+                      Row(
+                        children: [
+                          Expanded(child: _field('截图 URL（逗号分隔）', shots)),
+                          IconButton(
+                            tooltip: '上传截图（可多选）',
+                            icon: const Icon(
+                              Icons.collections_outlined,
+                              size: 21,
+                            ),
+                            onPressed: () async {
+                              try {
+                                final picked = await ImagePicker()
+                                    .pickMultiImage(imageQuality: 80);
+                                if (picked.isEmpty) return;
+                                setS(() => parsing = true);
+                                final urls = <String>[];
+                                for (final f in picked) {
+                                  urls.add(
+                                    await _svc.uploadImage(File(f.path)),
+                                  );
+                                }
+                                final cur = shots.text.trim();
+                                shots.text = cur.isEmpty
+                                    ? urls.join(',')
+                                    : '$cur,${urls.join(',')}';
+                                setS(() {
+                                  parsing = false;
+                                  okTip = '已上传 ${urls.length} 张截图 ✅';
+                                });
+                              } catch (e) {
+                                setS(() {
+                                  parsing = false;
+                                  err = e.toString().replaceFirst(
+                                    'Exception: ',
+                                    '',
+                                  );
+                                });
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+
+                      // ===== 会员专享 + 付费设置 =====
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: C.gold.withAlpha(context.isDark ? 34 : 20),
+                          borderRadius: BorderRadius.circular(R.sm),
+                          border: Border.all(color: C.gold.withAlpha(90)),
+                        ),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Lz.crown,
+                                  size: 18,
+                                  color: C.gold,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '会员专享资源',
+                                    style: Ty.h3.copyWith(
+                                      fontSize: 13.5,
+                                      color: C.gold,
+                                    ),
+                                  ),
+                                ),
+                                Switch(
+                                  value: isVip,
+                                  activeThumbColor: C.gold,
+                                  onChanged: (v) => setS(() => isVip = v),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              '开启后，非会员下载时会提示开通会员',
+                              style: Ty.tiny.copyWith(color: context.t3),
+                            ),
+                            const SizedBox(height: 10),
+                            // ★ 会员价独立于「会员专享」开关：
+                            //   只要填了价格（>0），非会员就必须「余额购买」才能下载。
+                            //   （以前只勾会员专享才显示价格框，导致设了价也白设）
+                            _field('会员价 / 购买价（¥，填了即需付费，留空=免费）', vipPrice),
+                            Text(
+                              '填了价格后：会员可免费下，非会员需用余额购买',
+                              style: Ty.tiny.copyWith(color: context.t3),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: DropdownButtonFormField<int>(
+                          initialValue: catId,
+                          decoration: const InputDecoration(
+                            labelText: '所属分类',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: 0,
+                              child: Text('未分类'),
+                            ),
+                            ...cats.map(
+                              (c) => DropdownMenuItem(
+                                value: int.tryParse('${c['id']}') ?? 0,
+                                child: Text('${c['title']}'),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) => setS(() => catId = v ?? 0),
+                        ),
+                      ),
+                      _field('权重（越大越靠前）', weigh),
+                      // ★ 1014 需求2：置顶（置顶优先级高于权重）
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        value: isTop,
+                        activeThumbColor: C.gold,
+                        title: Text(
+                          '置顶该软件',
+                          style: Ty.small.copyWith(color: ctx.t1),
+                        ),
+                        subtitle: Text(
+                          '置顶后固定排在软件列表最前面，优先于权重',
+                          style: Ty.tiny.copyWith(color: ctx.t3),
+                        ),
+                        onChanged: (v) => setS(() => isTop = v),
+                      ),
+                      // ★ 1014 需求3：打开方式（安装包 / 跳浏览器 / 内置网页）
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12, top: 4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '打开方式',
+                              style: Ty.small.copyWith(color: ctx.t2),
+                            ),
+                            const SizedBox(height: 7),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: _urlTypeOptions()
+                                  .map(
+                                    (o) => ChoiceChip(
+                                      selected: urlType == o.$5,
+                                      onSelected: (_) =>
+                                          setS(() => urlType = o.$5),
+                                      avatar: Icon(o.$1, size: 15, color: o.$3),
+                                      label: Text(
+                                        o.$2,
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              urlType == 'apk'
+                                  ? '常规安装包：走下载安装流程'
+                                  : (urlType == 'browser'
+                                        ? '跳转浏览器：点「打开链接」用系统浏览器打开 url'
+                                        : '内置浏览器：点「打开页面」在 App 内打开 url'),
+                              style: Ty.tiny.copyWith(color: ctx.t3),
+                            ),
+                            if (urlType != 'apk')
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  '提示：请把网页地址填在上方「蓝奏云分享链接」输入框里',
+                                  style: Ty.tiny.copyWith(color: C.warning),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      // ★ 1014：后台备注（仅后台可见，用户端不展示）
+                      _field('后台备注（仅后台可见）', adminNote),
+                      if (err.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Text(
+                            err,
+                            style: Ty.small.copyWith(color: C.danger),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                PrimaryButton(
+                  label: '保存',
+                  loading: saving,
+                  height: 46,
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          if (title.text.trim().isEmpty) {
+                            setS(() => err = '软件名称不能为空');
+                            return;
+                          }
+                          if (provider == 'lzy' && url.text.trim().isEmpty) {
+                            setS(() => err = '请填写蓝奏云链接');
+                            return;
+                          }
+                          if (provider == 'local' && filePath.isEmpty) {
+                            setS(() => err = '请先上传安装包');
+                            return;
+                          }
+                          setS(() {
+                            saving = true;
+                            err = '';
+                          });
+                          try {
+                            await _svc.saveApp({
+                              'id': a?['id'] ?? 0,
+                              'title': title.text.trim(),
+                              'provider': provider,
+                              'url': url.text.trim(),
+                              'icon': icon.text.trim(),
+                              'size_str': size.text.trim(),
+                              'version_name': ver.text.trim(),
+                              'description': desc.text.trim(),
+                              'screenshots': shots.text.trim(),
+                              'cat_id': catId,
+                              'weigh': int.tryParse(weigh.text) ?? 0,
+                              'enable_switch': 1,
+                              'file_path': filePath,
+                              'is_vip': isVip ? 1 : 0,
+                              'vip_price': vipPrice.text.trim(),
+                              'is_top': isTop ? 1 : 0,
+                              'url_type': urlType,
+                              'admin_note': adminNote.text.trim(),
+                            });
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            ToastUtil.success('保存成功');
+                            _load();
+                          } catch (e) {
+                            setS(() {
+                              saving = false;
+                              err = e.toString().replaceFirst(
+                                'Exception: ',
+                                '',
+                              );
+                            });
+                          }
+                        },
+                ),
+              ],
             ),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(R.md)),
-          ),
-        ),
-      );
-    }
+          );
+        },
+      ),
+    );
     } finally {
-      // ★ 弹窗已关，输入框不再需要，立即释放
       _disposeEditCtrls();
     }
-  
+  }
+
+  Widget _field(String label, TextEditingController ctrl, {int maxLines = 1}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextField(
+        controller: ctrl,
+        maxLines: maxLines,
+        style: const TextStyle(fontSize: 14),
+        decoration: InputDecoration(
+          labelText: label,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 12,
+          ),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(R.md)),
+        ),
+      ),
+    );
+  }
   /// 释放本轮弹窗创建的所有输入框 controller。
   ///
   /// ★ 1130：这些 controller 原来只在方法里 new 出来，弹窗关掉后没人释放，
@@ -1857,4 +1856,5 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
     }
     _editCtrls.clear();
   }
+
 }
