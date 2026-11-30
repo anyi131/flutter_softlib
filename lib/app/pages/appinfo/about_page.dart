@@ -831,7 +831,7 @@ class _AboutPageState extends State<AboutPage> {
           ? _cfg!.shareUrl
           : (_cfg?.aboutWebsite ?? '');
       final text = StringBuffer()
-        ..writeln('推荐一个好用的软件库：$name')
+        ..writeln(name)
         ..writeln(desc);
       if (url.isNotEmpty) text.writeln(url);
       await Share.share(

@@ -1338,7 +1338,7 @@ class MineLogic extends GetxController {
           ? cfg!.shareUrl
           : (cfg?.aboutWebsite ?? '');
       final buf = StringBuffer()
-        ..writeln('推荐一个好用的软件库：$name')
+        ..writeln(name)
         ..writeln(desc);
       if (url.isNotEmpty) buf.writeln(url);
       // 带上我的邀请码（有登录时），好友注册双方都有积分
