@@ -326,7 +326,7 @@ class _AdminToolsTabState extends State<AdminToolsTab>
   Widget _toolRow(Map<String, dynamic> t) {
     final on = _on(t['enable_switch']);
     final icon = '${t['icon'] ?? ''}';
-    final isEmoji = icon.isNotEmpty && icon.runes.first > 0x2000;
+    final isEmoji = icon.isNotEmpty && icon.codeUnitAt(0) > 0x2000;
     final hasApi = '${t['api_url'] ?? ''}'.isNotEmpty;
     final target = '${t['target'] ?? ''}';
     return AdCard(
@@ -425,14 +425,20 @@ class _AdminToolsTabState extends State<AdminToolsTab>
                   value: on,
                   activeThumbColor: C.brand,
                   onChanged: (v) async {
+                    // 先本地改（开关立刻跟手），保存失败再滚回去 ——
+                    // 原来要等接口回来才改，网络慢时开关像卡住不动。
+                    final old = t['enable_switch'];
+                    setState(() => t['enable_switch'] = v ? 1 : 0);
                     try {
                       await _svc.saveJzsTool({
                         ...t,
                         'enable_switch': v ? 1 : 0,
                       });
-                      setState(() => t['enable_switch'] = v ? 1 : 0);
+                      if (!mounted) return;
                       ToastUtil.success(v ? '已启用' : '已停用');
                     } catch (e) {
+                      if (!mounted) return;
+                      setState(() => t['enable_switch'] = old);
                       ToastUtil.error(ErrText.of(e));
                     }
                   },
@@ -599,11 +605,15 @@ class _AdminToolsTabState extends State<AdminToolsTab>
                   value: on,
                   activeThumbColor: C.brand,
                   onChanged: (v) async {
+                    final old = c['enable_switch'];
+                    setState(() => c['enable_switch'] = v ? 1 : 0);
                     try {
                       await _svc.saveJzsCat({...c, 'enable_switch': v ? 1 : 0});
-                      setState(() => c['enable_switch'] = v ? 1 : 0);
+                      if (!mounted) return;
                       ToastUtil.success(v ? '已启用' : '已停用');
                     } catch (e) {
+                      if (!mounted) return;
+                      setState(() => c['enable_switch'] = old);
                       ToastUtil.error(ErrText.of(e));
                     }
                   },
@@ -925,7 +935,9 @@ class _AdminToolsTabState extends State<AdminToolsTab>
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: DropdownButtonFormField<String>(
-        initialValue: items.any((e) => e.$1 == value) ? value : items.first.$1,
+        // items 为空时上面已提前 return，这里再兜一层，别让下拉框把页面弄崩
+        initialValue:
+            items.any((e) => e.$1 == value) ? value : items.first.$1,
         isDense: true,
         items: [
           for (final it in items)

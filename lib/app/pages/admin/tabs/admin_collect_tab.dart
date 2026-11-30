@@ -994,6 +994,8 @@ class _AdminCollectTabState extends State<AdminCollectTab>
         ToastUtil.error('任务提交失败');
         return;
       }
+      // 提交是网络请求，回来时页面可能已经关了
+      if (!mounted) return;
       setState(() {
         _taskId = taskId;
         _running = true;
@@ -1197,6 +1199,7 @@ class _AdminCollectTabState extends State<AdminCollectTab>
       }
       // 一个都没拿到 → 保留原有 results，不要凭空造失败
       if (merged.isEmpty && _results.isNotEmpty) {
+        if (!mounted) return;
         setState(() {
           _running = false;
           _status = 'done';
@@ -1235,6 +1238,8 @@ class _AdminCollectTabState extends State<AdminCollectTab>
         } catch (_) {}
       }
 
+      // 中间有多次 await（补查、反查日志），用户可能已经切走 —— 卸载后再 setState 必抛
+      if (!mounted) return;
       setState(() {
         _running = false;
         _status = 'done';
@@ -1593,6 +1598,8 @@ class _AdminCollectTabState extends State<AdminCollectTab>
         autoCat: batch['auto_cat'] == true, // ★ 1109 按名称自动分类
       );
       ToastUtil.success('已导入 ${r['added']} 条，跳过重复 ${r['skipped']} 条');
+      // 导入前有两次弹窗 await，用户可能已离开本页
+      if (!mounted) return;
       setState(() {
         _results = [];
         _logs = [];
