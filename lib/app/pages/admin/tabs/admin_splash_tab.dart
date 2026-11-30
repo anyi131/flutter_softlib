@@ -4,6 +4,7 @@ import '../admin_save_bus.dart';
 import '../../../utils/app_action.dart';
 import '../../../utils/err_text.dart';
 
+import '../admin_flags.dart';
 import '../admin_ui_kit.dart';
 
 import 'package:flutter/material.dart';
@@ -208,6 +209,10 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
     super.dispose();
   }
 
+  /// 上一次从服务器读到的原始配置。保存时用它判断「这个键服务端到底有没有」——
+  /// 没有的键就不提交，避免像 recharge_on 那样被静默写成 0。
+  Map<String, dynamic> _rawCfg = const {};
+
   Future<void> _load() async {
     try {
       final d = await _svc.splash();
@@ -217,6 +222,7 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
         cfg = await _svc.config();
       } catch (_) {}
       if (!mounted) return;
+      _rawCfg = cfg;
       setState(() {
         splashEnable = '${d['splash_enable'] ?? 0}' == '1';
         noticeEnable = '${d['notice_enable'] ?? 1}' != '0';
@@ -235,8 +241,8 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
         maintainCtrl.text = '${d['maintain_text'] ?? ''}';
         // 支付
         payEnable = '${cfg['pay_enabled'] ?? 1}' != '0';
-        qqOn = '${cfg['qq_login_on'] ?? 1}' != '0';
-        qqNickForce = '${cfg['qq_nick_force'] ?? 1}' != '0';
+        qqOn = AdminFlags.flagOn(cfg, 'qq_login_on', dft: true);
+        qqNickForce = AdminFlags.flagOn(cfg, 'qq_nick_force', dft: true);
         qqKeySet =
             '${cfg['qq_app_key_set']}' == 'true' ||
             '${cfg['qq_app_key_set'] ?? 1}' != '0';
@@ -244,11 +250,11 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
         qqRedirectCtrl.text = '${cfg['qq_redirect'] ?? ''}';
         qqWebAppIdCtrl.text = '${cfg['qq_web_app_id'] ?? ''}';
         qqWebKeySet = '${cfg['qq_web_app_key_set'] ?? 0}' != '0';
-        rechargeOn = '${cfg['recharge_on']}' != '0';
+        rechargeOn = AdminFlags.flagOn(cfg, 'recharge_on', dft: true);
         recharge1Ctrl.text = '${cfg['recharge_money1'] ?? '10'}';
         recharge2Ctrl.text = '${cfg['recharge_money2'] ?? '30'}';
         recharge3Ctrl.text = '${cfg['recharge_money3'] ?? '100'}';
-        registerOn = '${cfg['register_on']}' != '0';
+        registerOn = AdminFlags.flagOn(cfg, 'register_on', dft: true);
         regCodeOn = '${cfg['reg_code_on'] ?? 1}' != '0';
         payAlipay = '${cfg['pay_alipay'] ?? 1}' != '0';
         payWxpay = '${cfg['pay_wxpay'] ?? 1}' != '0';
@@ -274,21 +280,21 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
         payPlan3MoneyCtrl.text = '${cfg['pay_plan3_money'] ?? '45.99'}';
         payPlan3DaysCtrl.text = '${cfg['pay_plan3_days'] ?? 0}';
         // ★ 支付成功通知
-        // ★★★ 1015 修复（支付通知"自己变成关的"）：
-        //   原来写成 '${cfg['pay_notify_on'] ?? 1}' != '0'
-        //   若接口未返回该字段 → '${null}' = "null" ≠ '1' → 静默变 false → 保存后真被关掉。
-        //   统一改成与其他开关一致的 "!= '0'" 写法（缺省即开启）。
-        payNotifyOn = '${cfg['pay_notify_on'] ?? 1}' != '0';
+        // ★★★ 1015 / 1130：开关一律走 AdminFlags —— 它同时解决两个方向的问题：
+        //   读：字段缺失时按 dft 显示（原来 '${null}' = "null" 会被当成"开"）；
+        //   写：服务端没有这个键就不提交（原来无条件写回 0 → 静默关掉功能）。
+        payNotifyOn = AdminFlags.flagOn(cfg, 'pay_notify_on', dft: true);
         payNotifyEmailCtrl.text = '${cfg['pay_notify_email'] ?? ''}';
         // ★ 1015 购买成功通知买家本人（默认开）
-        payNotifyBuyerOn = '${cfg['pay_notify_buyer_on'] ?? 1}' != '0';
+        payNotifyBuyerOn =
+            AdminFlags.flagOn(cfg, 'pay_notify_buyer_on', dft: true);
         // 主页右上角两个按钮（对应需求 #14）
-        feedGroupOn = '${cfg['feedback_group_on']}' != '0';
-        feedUserOn = '${cfg['feedback_user_on']}' != '0';
+        feedGroupOn = AdminFlags.flagOn(cfg, 'feedback_group_on', dft: true);
+        feedUserOn = AdminFlags.flagOn(cfg, 'feedback_user_on', dft: true);
         feedGroupCtrl.text = '${cfg['feedback_group'] ?? ''}';
         feedUserCtrl.text = '${cfg['feedback_user'] ?? ''}';
         // 关于软件
-        aboutEnable = '${cfg['about_enable']}' != '0';
+        aboutEnable = AdminFlags.flagOn(cfg, 'about_enable', dft: true);
         shareTitleCtrl.text = '${cfg['share_title'] ?? ''}';
         shareDescCtrl.text = '${cfg['share_desc'] ?? ''}';
         shareUrlCtrl.text = '${cfg['share_url'] ?? ''}';
@@ -577,13 +583,15 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
         'pay_plan3_money': payPlan3MoneyCtrl.text.trim(),
         'pay_plan3_days': int.tryParse(payPlan3DaysCtrl.text) ?? 0,
         // ★ 支付成功通知管理员
-        'pay_notify_on': payNotifyOn ? 1 : 0,
+        'pay_notify_on':
+            AdminFlags.flagOf(_rawCfg, 'pay_notify_on', payNotifyOn),
         'pay_notify_email': payNotifyEmailCtrl.text.trim(),
         // ★ 1015 购买成功通知买家本人（默认开）
-        'pay_notify_buyer_on': payNotifyBuyerOn ? 1 : 0,
+        'pay_notify_buyer_on': AdminFlags.flagOf(
+              _rawCfg, 'pay_notify_buyer_on', payNotifyBuyerOn),
         // QQ 快捷登录（AppKey 留空表示不修改）
-        'qq_login_on': qqOn ? 1 : 0,
-        'qq_nick_force': qqNickForce ? 1 : 0,
+        'qq_login_on': AdminFlags.flagOf(_rawCfg, 'qq_login_on', qqOn),
+        'qq_nick_force': AdminFlags.flagOf(_rawCfg, 'qq_nick_force', qqNickForce),
         'qq_app_id': qqAppIdCtrl.text.trim(),
         if (qqAppKeyCtrl.text.trim().isNotEmpty)
           'qq_app_key': qqAppKeyCtrl.text.trim(),
@@ -593,24 +601,26 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
         if (qqWebAppKeyCtrl.text.trim().isNotEmpty)
           'qq_web_app_key': qqWebAppKeyCtrl.text.trim(),
         // 余额充值档位
-        'recharge_on': rechargeOn ? 1 : 0,
+        'recharge_on': AdminFlags.flagOf(_rawCfg, 'recharge_on', rechargeOn),
         'recharge_money1': recharge1Ctrl.text.trim(),
         'recharge_money2': recharge2Ctrl.text.trim(),
         'recharge_money3': recharge3Ctrl.text.trim(),
         // 功能开关
-        'register_on': registerOn ? 1 : 0,
-        'reg_code_on': regCodeOn ? 1 : 0,
+        'register_on': AdminFlags.flagOf(_rawCfg, 'register_on', registerOn),
+        'reg_code_on': AdminFlags.flagOf(_rawCfg, 'reg_code_on', regCodeOn),
         // 主页右上角两个按钮（对应需求 #14）
-        'feedback_group_on': feedGroupOn ? 1 : 0,
-        'feedback_user_on': feedUserOn ? 1 : 0,
+        'feedback_group_on':
+            AdminFlags.flagOf(_rawCfg, 'feedback_group_on', feedGroupOn),
+        'feedback_user_on':
+            AdminFlags.flagOf(_rawCfg, 'feedback_user_on', feedUserOn),
         'feedback_group': feedGroupCtrl.text.trim(),
         'feedback_user': feedUserCtrl.text.trim(),
         // 关于软件
-        'about_enable': aboutEnable ? 1 : 0,
+        'about_enable': AdminFlags.flagOf(_rawCfg, 'about_enable', aboutEnable),
         'share_title': shareTitleCtrl.text.trim(),
         'share_desc': shareDescCtrl.text.trim(),
         'share_url': shareUrlCtrl.text.trim(),
-        'card_shop_on': cardShopOn ? 1 : 0,
+        'card_shop_on': AdminFlags.flagOf(_rawCfg, 'card_shop_on', cardShopOn),
         'card_shop': jsonEncode(_cardGoods),
         'about_name': aboutNameCtrl.text.trim(),
         'about_version': aboutVersionCtrl.text.trim(),
@@ -623,11 +633,13 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
         'about_update_url': aboutUpdateCtrl.text.trim(),
         // 注册邮箱限制 + UI 风格（需求 #1 / #9）
         'email_allow_domains': emailDomainsCtrl.text.trim(),
-        'email_nonqq_on': emailNonQqOn ? 1 : 0,
+        'email_nonqq_on':
+            AdminFlags.flagOf(_rawCfg, 'email_nonqq_on', emailNonQqOn),
         'app_ui_style': uiStyle,
         'theme_palette': themePalette,
       };
-      await _svc.saveConfig(cfgPayload);
+      // 服务端本来没有的键 flagOf 会返回 null，这里剔除 —— 不替服务端做决定
+      await _svc.saveConfig(AdminFlags.dropNulls(cfgPayload));
       if (mounted) {
         setState(() {
           if (payKeyCtrl.text.trim().isNotEmpty) {
@@ -660,15 +672,18 @@ class _AdminSplashTabState extends State<AdminSplashTab> {
         await SoftService.instance.fetchConfig(force: true);
         final fresh = await _svc.config();
         final cfg = Map<String, dynamic>.from((fresh['data'] ?? {}) as Map);
+        // 回读拿到的是服务端此刻的真值，同步一份给下次保存判断「有没有这个键」用
+        _rawCfg = cfg;
         // 直接复用 _load 的赋值段太重，这里只回填关键开关/输入框
-        payNotifyOn = '${cfg['pay_notify_on'] ?? 1}' != '0';
+        payNotifyOn = AdminFlags.flagOn(cfg, 'pay_notify_on', dft: true);
         payNotifyEmailCtrl.text = '${cfg['pay_notify_email'] ?? ''}';
-        payNotifyBuyerOn = '${cfg['pay_notify_buyer_on'] ?? 1}' != '0';
+        payNotifyBuyerOn =
+            AdminFlags.flagOn(cfg, 'pay_notify_buyer_on', dft: true);
         feedGroupCtrl.text = '${cfg['feedback_group'] ?? ''}';
-        feedGroupOn = '${cfg['feedback_group_on'] ?? 0}' != '0';
+        feedGroupOn = AdminFlags.flagOn(cfg, 'feedback_group_on', dft: true);
         // ★ 1015：QQ 登录相关也回读，避免「填了又变空」的错觉
-        qqOn = '${cfg['qq_login_on'] ?? 1}' != '0';
-        qqNickForce = '${cfg['qq_nick_force'] ?? 1}' != '0';
+        qqOn = AdminFlags.flagOn(cfg, 'qq_login_on', dft: true);
+        qqNickForce = AdminFlags.flagOn(cfg, 'qq_nick_force', dft: true);
         qqAppIdCtrl.text = '${cfg['qq_app_id'] ?? ''}';
         qqRedirectCtrl.text = '${cfg['qq_redirect'] ?? ''}';
         qqWebAppIdCtrl.text = '${cfg['qq_web_app_id'] ?? ''}';
