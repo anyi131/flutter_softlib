@@ -27,7 +27,7 @@ class JicunHistoryPage extends StatefulWidget {
 }
 
 class _JicunHistoryPageState extends State<JicunHistoryPage> {
-  final HistoryStore _store = HistoryStore();
+  final HistoryStore _store = HistoryStore.instance;
   List<HistoryEntry> _entries = const [];
   bool _loading = true;
   /// ★ 1128i：本地历史读取失败时的提示（否则会显示成「还没有记录」）

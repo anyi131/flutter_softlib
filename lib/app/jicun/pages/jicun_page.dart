@@ -25,6 +25,7 @@ import '../jicun_download_controller.dart';
 import '../jicun_downloader.dart';
 import '../jicun_parse_service.dart';
 import '../jicun_download_naming.dart';
+import '../jicun_history_store.dart';
 import '../jicun_prefs.dart';
 import '../jicun_network.dart';
 import '../jicun_platform.dart';
@@ -165,6 +166,10 @@ class _JicunPageState extends State<JicunPage> with WidgetsBindingObserver {
         // 1109s：解析成功上报（监控）
         unawaited(JicunParseService.reportStat(
             url, true, jicunParseService.lastRoute ?? '', 0, '', ''));
+        // ★ 1130：解析成功即记一条历史。
+        // 之前只有「下载全部落盘成功」才写，用户解析完没下载/下载失败，
+        // 历史页就一直是空的 —— 和用户的理解（解析过就该有记录）相反。
+        unawaited(HistoryStore.instance.add(r, url));
         // 1109r：解析成功后提示今日剩余次数
         if (JicunParseService.lastRemaining >= 0) {
           ToastUtil.info(

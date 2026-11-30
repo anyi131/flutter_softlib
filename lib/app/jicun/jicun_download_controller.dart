@@ -200,8 +200,8 @@ class JicunDownloadController extends GetxController {
       );
       task.progress.value = 1;
       task.status.value = JicunTaskStatus.done;
-      // 全部落盘成功才记一条历史(和上游「下完才进历史」的体验一致)。
-      unawaited(HistoryStore().add(result, sourceUrl));
+      // 1130：历史已在解析成功时记下（见 jicun_page._parse），这里不再重复
+      // 写入 —— 重复加只会把同一条链接的记录顶到最前面、刷掉原来的解析时间。
     } on DownloadCancelled {
       task.status.value = JicunTaskStatus.cancelled;
       task.message = '已取消';
@@ -257,7 +257,7 @@ class JicunDownloadController extends GetxController {
   /// 退出页面时的历史清理(后台 clear_on_exit)。
   Future<void> clearHistoryIfConfigured() async {
     if (!JicunSettings.instance.cfg.clearOnExit) return;
-    await HistoryStore().clear();
+    await HistoryStore.instance.clear();
   }
 
   /// 启动清扫:缓存里残留超过 24h 的分片。

@@ -82,6 +82,14 @@ class HistoryStore {
   /// id 去重用的自增序号,见 [add]。
   static int _seq = 0;
 
+  /// ★ 1130：全进程唯一的实例。
+  ///
+  /// 之前每次 `HistoryStore()` 都是新对象，而 [_cache] 一旦被 `load()` 读过盘
+  /// 就再也不会刷新 —— 于是「解析页/下载控制器写入」与「历史页读取」各持一份
+  /// 互不相通的内存副本，同一次运行里历史页永远看不到刚写进去的记录（看着就像
+  /// 「解析了却没有历史」）。写入方和读取方统一走这个单例，缓存才是同一份。
+  static final HistoryStore instance = HistoryStore();
+
   /// 内存里的权威列表。null = 还没读过盘。
   List<HistoryEntry>? _cache;
 
