@@ -39,7 +39,7 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
   bool _hasMore = true;
   static const _pageSize = 20;
 
-  /// ★ 1213：批量补单 —— 勾选中的订单号（仅待支付订单可勾选）
+  /// ★ 1213：批量操作 —— 勾选中的订单号（待支付/已支付都可勾选，删除不限状态）
   final Set<String> _sel = <String>{};
   bool _selectMode = false;
 
@@ -424,13 +424,14 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
       padding: const EdgeInsets.all(13),
       border: _selectMode && checked,
       onTap: () {
-        if (_selectMode && !paid) {
+        if (_selectMode) {
           _toggle(no);
         } else {
           _showDetail(o);
         }
       },
-      onLongPress: paid ? null : () {
+      onLongPress: () {
+        // ★ 1213BATCH2：长按任意订单进选择模式（原来已支付的订单长按无反应）
         setState(() {
           _selectMode = true;
           _sel.add(no);
@@ -585,24 +586,35 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
     if (!_selectMode) return card;
     return Row(
       children: [
-        if (!paid)
-          GestureDetector(
-            onTap: () => _toggle(no),
-            behavior: HitTestBehavior.opaque,
-            child: Padding(
-              padding: const EdgeInsets.only(right: 8, bottom: 2),
-              child: Icon(
-                checked ? Lz.checkCircle2 : Lz.circle,
-                size: 22,
-                color: checked ? C.brand : context.t3,
-              ),
+        GestureDetector(
+          onTap: () => _toggle(no),
+          behavior: HitTestBehavior.opaque,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 8, top: 14, bottom: 14),
+            child: Icon(
+              checked ? Lz.checkCircle2 : Lz.circle,
+              size: 22,
+              color: checked ? C.brand : context.t3,
             ),
-          )
-        else
-          const SizedBox(width: 30),
+          ),
+        ),
         Expanded(child: card),
       ],
     );
+  }
+
+  /// ★ 1213BATCH2：当前已加载订单是否全部选中（含已支付）
+  bool get _allLoadedSelected =>
+      _list.isNotEmpty && _list.every((o) => _sel.contains('${o['out_trade_no'] ?? ''}'));
+
+  /// ★ 1213BATCH2：全选 —— 覆盖当前筛选下「已加载」的全部订单（含已支付）
+  void _selectAll() {
+    setState(() {
+      for (final o in _list) {
+        final no = '${o['out_trade_no'] ?? ''}';
+        if (no.isNotEmpty) _sel.add(no);
+      }
+    });
   }
 
   /// ★ 1213：勾选 / 取消勾选
@@ -618,10 +630,10 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
   ///   之前是单行 Row 塞了 5 个 MiniAction，1080p 屏上「批量补单」直接被挤出去。
   Widget _batchBar() {
     final n = _sel.length;
-    final allCount = _list.where((o) {
-      final paid = o['status'] == 1 || o['status'] == '1';
-      return !paid && '${o['out_trade_no'] ?? ''}'.isNotEmpty;
-    }).length;
+    // 已加载且订单号非空的订单数（含已支付，因为现在都能勾选）
+    final allCount = _list
+        .where((o) => '${o['out_trade_no'] ?? ''}'.isNotEmpty)
+        .length;
 
     Widget chip(String label, IconData icon, Color color, VoidCallback onTap) =>
         MiniAction(label: label, icon: icon, color: color, onTap: onTap);
@@ -657,23 +669,15 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
                 ),
                 const Spacer(),
                 chip(
-                  n >= allCount && allCount > 0 ? '取消全选' : '全选待支付',
+                  _allLoadedSelected ? '取消全选' : '全选',
                   Lz.checkCircle2,
                   C.brand,
                   () {
-                    setState(() {
-                      if (n >= allCount && allCount > 0) {
-                        _sel.clear();
-                      } else {
-                        for (final o in _list) {
-                          final isPaid =
-                              o['status'] == 1 || o['status'] == '1';
-                          if (isPaid) continue;
-                          final no = '${o['out_trade_no'] ?? ''}';
-                          if (no.isNotEmpty) _sel.add(no);
-                        }
-                      }
-                    });
+                    if (_allLoadedSelected) {
+                      setState(() => _sel.clear());
+                    } else {
+                      _selectAll();
+                    }
                   },
                 ),
                 const SizedBox(width: 6),
@@ -685,7 +689,16 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
                 }),
               ],
             ),
-            // ── 第二行：批量动作（可横向滚动，永不裁切）
+            // ★ 1213BATCH2：全选只覆盖「已加载」的订单，提示一下免得以为删全了
+            if (n > 0 && allCount > 0 && n >= allCount && _hasMore)
+              Padding(
+                padding: const EdgeInsets.only(top: 5),
+                child: Text(
+                  '已选 $n 笔（当前已加载的 ${_list.length} 笔）。'
+                  '更早的订单请继续下滑加载后再全选。',
+                  style: Ty.tiny.copyWith(color: context.t3),
+                ),
+              ),
             const SizedBox(height: 7),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -769,27 +782,56 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
     );
     if (go != true) return;
 
+    // ★ 1213BATCH2：逐笔串行改成 4 路并发，每笔 25s 超时，30 笔不会卡 12 分钟
     var ok = 0;
-    var fail = 0;
-    for (final id in ids) {
-      try {
-        await _svc.deleteOrder(id);
-        ok++;
-      } catch (_) {
-        fail++;
+    final failed = <String>[];
+    final failedWhy = <String, String>{};
+    final doneNos = <String>[];
+    var cursor = 0;
+    final noById = <int, String>{};
+    for (final no in nos) {
+      for (final o in _list) {
+        if ('${o['out_trade_no'] ?? ''}' == no) {
+          final id = int.tryParse('${o['id'] ?? 0}') ?? 0;
+          if (id > 0) noById[id] = no;
+          break;
+        }
       }
     }
+    Future<void> worker() async {
+      while (true) {
+        final i = cursor++;
+        if (i >= ids.length) return;
+        final id = ids[i];
+        try {
+          await _svc.deleteOrder(id);
+          ok++;
+          doneNos.add(noById[id] ?? '');
+        } catch (e) {
+          failed.add(noById[id] ?? '#$id');
+          failedWhy['${noById[id] ?? '#$id'}'] = ErrText.of(e);
+        }
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 4; i++) worker()]);
     if (!mounted) return;
     setState(() {
+      // 只清掉删成功的勾选，失败的保留方便重试
+      for (final no in doneNos) {
+        _sel.remove(no);
+      }
       _selectMode = false;
-      _sel.clear();
     });
-    if (fail == 0) {
+    // 先刷新列表再提示，避免提示弹完列表还是旧的（用户以为没删掉）
+    await _load();
+    if (!mounted) return;
+    if (failed.isEmpty) {
       ToastUtil.success('已删除 $ok 笔订单');
     } else {
-      ToastUtil.error('成功 $ok 笔，失败 $fail 笔');
+      final why = failedWhy.values.toSet().take(2).join(' / ');
+      ToastUtil.error('成功 $ok 笔，失败 ${failed.length} 笔：$why');
     }
-    _load();
   }
 
   /// ★ 1213：批量补单（后端幂等，已支付自动跳过）
