@@ -39,6 +39,10 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
   bool _hasMore = true;
   static const _pageSize = 20;
 
+  /// ★ 1213：批量补单 —— 勾选中的订单号（仅待支付订单可勾选）
+  final Set<String> _sel = <String>{};
+  bool _selectMode = false;
+
   @override
   bool get wantKeepAlive => true;
 
@@ -81,6 +85,7 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
         _hasMore = list.length >= _pageSize;
         _loading = false;
         _loadingMore = false;
+        _sel.clear(); // ★ 1213：列表刷新后勾选作废，避免补到看不到的单
       });
     } catch (e) {
       if (!mounted) return;
@@ -122,6 +127,7 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
         _statsRow(),
         _searchRow(),
         _filterRow(),
+        if (_selectMode) _batchBar(),
         Expanded(
           child: _loading && _list.isEmpty
               ? const AdListSkeleton(rows: 6)
@@ -376,10 +382,24 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
         (paid ? (o['paytime_text'] ?? '') : (o['createtime_text'] ?? ''))
             .toString();
 
-    return AdCard(
+    final checked = _sel.contains(no);
+    final card = AdCard(
       radius: R.md,
       padding: const EdgeInsets.all(13),
-      onTap: () => _showDetail(o),
+      border: _selectMode && checked,
+      onTap: () {
+        if (_selectMode && !paid) {
+          _toggle(no);
+        } else {
+          _showDetail(o);
+        }
+      },
+      onLongPress: paid ? null : () {
+        setState(() {
+          _selectMode = true;
+          _sel.add(no);
+        });
+      },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -525,6 +545,153 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
         ],
       ),
     );
+
+    if (!_selectMode) return card;
+    return Row(
+      children: [
+        if (!paid)
+          GestureDetector(
+            onTap: () => _toggle(no),
+            behavior: HitTestBehavior.opaque,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8, bottom: 2),
+              child: Icon(
+                checked ? Lz.checkCircle2 : Lz.circle,
+                size: 22,
+                color: checked ? C.brand : context.t3,
+              ),
+            ),
+          )
+        else
+          const SizedBox(width: 30),
+        Expanded(child: card),
+      ],
+    );
+  }
+
+  /// ★ 1213：勾选 / 取消勾选
+  void _toggle(String no) {
+    setState(() {
+      if (!_sel.remove(no)) _sel.add(no);
+    });
+  }
+
+  /// ★ 1213：批量操作栏
+  Widget _batchBar() {
+    final n = _sel.length;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        context.pagePadding,
+        2,
+        context.pagePadding,
+        6,
+      ),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: C.brand.withAlpha(context.isDark ? 34 : 20),
+          borderRadius: BorderRadius.circular(R.md),
+          border: Border.all(color: C.brand.withAlpha(70)),
+        ),
+        child: Row(
+          children: [
+            Text(
+              '已选 $n 笔',
+              style: Ty.small.copyWith(
+                color: context.t1,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(width: 8),
+            MiniAction(
+              label: '全选待支付',
+              icon: Lz.checkCircle2,
+              color: C.t3,
+              onTap: () {
+                setState(() {
+                  for (final o in _list) {
+                    final isPaid = o['status'] == 1 || o['status'] == '1';
+                    if (isPaid) continue;
+                    final no = '${o['out_trade_no'] ?? ''}';
+                    if (no.isNotEmpty) _sel.add(no);
+                  }
+                });
+              },
+            ),
+            const SizedBox(width: 6),
+            MiniAction(
+              label: '清空',
+              icon: Lz.x,
+              color: C.t3,
+              onTap: () => setState(() => _sel.clear()),
+            ),
+            const Spacer(),
+            if (n > 0)
+              MiniAction(
+                label: '批量补单',
+                icon: Lz.checkCircle2,
+                color: C.success,
+                onTap: () => _deliverBatch(_sel.toList()),
+              ),
+            const SizedBox(width: 6),
+            MiniAction(
+              label: '退出',
+              icon: Lz.x,
+              color: C.danger,
+              onTap: () => setState(() {
+                _selectMode = false;
+                _sel.clear();
+              }),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// ★ 1213：批量补单（后端幂等，已支付自动跳过）
+  Future<void> _deliverBatch(List<String> nos) async {
+    if (nos.isEmpty) return;
+    final go = await Get.dialog<bool>(
+      AlertDialog(
+        title: const Text('确认批量补单'),
+        content: Text('将对 $nos.length 笔订单执行补单，已支付的会自动跳过。\n\n补单 = 标记已支付并开通对应会员，请确认已收到款项。'),
+        actions: [
+          TextButton(
+            onPressed: () => Get.back(result: false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Get.back(result: true),
+            child: const Text('确认补单'),
+          ),
+        ],
+      ),
+    );
+    if (go != true) return;
+    try {
+      final r = await _svc.deliverOrdersBatch(nos);
+      final ok = r['ok_count'] ?? 0;
+      final skip = r['skip_count'] ?? 0;
+      final fail = r['fail_count'] ?? 0;
+      if (!mounted) return;
+      setState(() {
+        _selectMode = false;
+        _sel.clear();
+      });
+      if ((fail as int) == 0) {
+        ToastUtil.success('批量补单完成：成功 $ok，跳过 $skip');
+      } else {
+        final failed = (r['failed'] as List?) ?? const [];
+        final first = failed.isNotEmpty && failed.first is Map
+            ? (failed.first as Map)['reason'] ?? ''
+            : '';
+        ToastUtil.error('成功 $ok / 跳过 $skip / 失败 $fail${first == '' ? '' : '（$first）'}');
+      }
+      _load();
+    } catch (e) {
+      ToastUtil.error(ErrText.of(e));
+    }
   }
 
   /// ★ 1014 需求1：订单详情（全量字段，便于对账）

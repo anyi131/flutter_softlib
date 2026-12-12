@@ -722,6 +722,17 @@ class AdminService {
   Future<void> deliverOrder(String outTradeNo) async =>
       _post('order_deliver', {'out_trade_no': outTradeNo});
 
+  /// ★ 1213：批量补单（后端幂等：已支付的会自动跳过）
+  /// 返回 {ok_count, skip_count, fail_count, ok, skipped, failed}
+  Future<Map<String, dynamic>> deliverOrdersBatch(
+    List<String> outTradeNos,
+  ) async {
+    final d = (await _post('order_deliver_batch', {
+      'out_trade_nos': outTradeNos,
+    }))['data'];
+    return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+  }
+
   Future<void> deleteOrder(int id) async => _post('order_del', {'id': id});
 
   // ───────── 版权梦采集 ─────────
