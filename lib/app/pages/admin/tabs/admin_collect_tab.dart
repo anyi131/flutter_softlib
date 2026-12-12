@@ -81,6 +81,28 @@ class _AdminCollectTabState extends State<AdminCollectTab>
   List<Map<String, dynamic>> _lastApps = [];
   Timer? _poll;
 
+  /// 心跳：每 5 秒刷新一次耗时/卡住提示（站点完全不回时轮询不 setState，
+  /// 靠这个让「30 秒无进展」提示按时出现）
+  Timer? _heartbeat;
+
+  /// 进度卡片是否折叠成迷你条
+  bool _cardCollapsed = false;
+
+  /// 本次采集开始时间（算耗时用，0 表示未知）
+  int _startedAt = 0;
+
+  /// 上次进度变化时间（判断是否卡住）
+  int _lastTickAt = 0;
+
+  /// 上次进度变化时的 _cur，用于检测「N 秒无进展」
+  int _lastCurForStall = 0;
+
+  /// 是否已弹出结束汇总（避免重复弹）
+  bool _summaryShown = false;
+
+  /// 「查看已生成链接」是否正在查（内部有 6 秒等待，防连点）
+  bool _fetching = false;
+
   @override
   bool get wantKeepAlive => true;
 
@@ -94,6 +116,7 @@ class _AdminCollectTabState extends State<AdminCollectTab>
   @override
   void dispose() {
     _poll?.cancel();
+    _heartbeat?.cancel();
     _sub.dispose();
     _logScroll.dispose();
     _kwCtrl.dispose();
@@ -1004,6 +1027,12 @@ class _AdminCollectTabState extends State<AdminCollectTab>
         _ok = 0;
         _fail = 0;
         _status = '';
+        // 记录耗时起点；新一轮采集展开卡片并允许再次弹汇总
+        _startedAt = DateTime.now().millisecondsSinceEpoch;
+        _lastTickAt = _startedAt;
+        _lastCurForStall = 0;
+        _summaryShown = false;
+        _cardCollapsed = false;
         _results = List.of(keep);
         _retryKept = List.of(keep);
         _logs = [];
@@ -1073,7 +1102,20 @@ class _AdminCollectTabState extends State<AdminCollectTab>
 
   void _startPoll() {
     _poll?.cancel();
+    _heartbeat?.cancel();
     _taskAt = DateTime.now().millisecondsSinceEpoch;
+    // 心跳：只为了让耗时数字和「卡住」提示跟着时间走
+    _heartbeat = Timer.periodic(const Duration(seconds: 5), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (!_running) {
+        t.cancel();
+        return;
+      }
+      setState(() {});
+    });
     int expiredTicks = 0;
 
     _poll = Timer.periodic(const Duration(seconds: 2), (t) async {
@@ -1099,7 +1141,13 @@ class _AdminCollectTabState extends State<AdminCollectTab>
         setState(() {
           _status = (r['status'] ?? '').toString();
           _total = (r['total'] as num?)?.toInt() ?? _total;
+          final prevCur = _cur;
           _cur = (r['current'] as num?)?.toInt() ?? _cur;
+          // 进度有推进就刷新「最后活动时间」，用于卡住提醒
+          if (_cur != prevCur || _cur != _lastCurForStall) {
+            _lastCurForStall = _cur;
+            _lastTickAt = DateTime.now().millisecondsSinceEpoch;
+          }
           _ok = (r['success'] as num?)?.toInt() ?? _ok;
           _fail = (r['fail'] as num?)?.toInt() ?? _fail;
           // ★ 重试时保留上一轮结果（成功的 + 未重试的失败项）
@@ -1140,6 +1188,18 @@ class _AdminCollectTabState extends State<AdminCollectTab>
   /// ★ 任务结束后从站点「采集日志」按软件名反查蓝奏云链接
   ///   （站点 task_status 不返回已完成任务的 results，这是唯一可靠的取法）
   Future<void> _finishFromLog() async {
+    if (_fetching) return;
+    _fetching = true;
+    if (mounted) setState(() {});
+    try {
+      await _finishFromLogInner();
+    } finally {
+      _fetching = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _finishFromLogInner() async {
     final names = _pendingNames.isNotEmpty
         ? _pendingNames
         : _results.map((r) => '${r['name']}').toList();
@@ -1254,6 +1314,8 @@ class _AdminCollectTabState extends State<AdminCollectTab>
       });
       if (_ok > 0) {
         ToastUtil.success('采集完成：成功 $_ok，失败 $_fail');
+        // 有结果就弹一次汇总（只弹一次）
+        if (mounted) _showSummary();
       } else {
         ToastUtil.info('任务已结束，可到「日志」子页查看结果链接');
       }
@@ -1274,9 +1336,143 @@ class _AdminCollectTabState extends State<AdminCollectTab>
     }
   }
 
+  /// 把站点 status / 进度换算成人话的阶段文案
+  String _stageText() {
+    if (!_running) return '采集结束';
+    final s = _status.toLowerCase();
+    if (s.contains('queue') || s.contains('wait') || s.contains('pending')) {
+      return '排队中…';
+    }
+    if (s.contains('parse') || s.contains('analys')) return '正在解析软件信息…';
+    if (s.contains('upload')) return '正在上传到你的蓝奏云…';
+    if (s.contains('done') || s.contains('finish')) return '正在收尾取结果…';
+    if (s.contains('fail') || s.contains('error')) return '任务异常，正在兜底…';
+    // 拿不到明确阶段时按进度推断
+    if (_total > 0 && _cur == 0) return '任务已提交，等待站点响应…';
+    if (_total > 0 && _cur < _total) return '正在处理第 $_cur/$_total 个…';
+    return '正在上传到你的蓝奏云…';
+  }
+
+  /// 采集耗时（秒），未知返回 0
+  int get _elapsedSec {
+    if (_startedAt <= 0) return 0;
+    final end = _running ? DateTime.now().millisecondsSinceEpoch : _lastTickAt;
+    final e = end > 0 ? end : DateTime.now().millisecondsSinceEpoch;
+    return ((e - _startedAt) / 1000).clamp(0, 86400).round();
+  }
+
+  /// 进度是否已经「卡住」（30 秒没有新进展且仍在运行）
+  bool get _stalled {
+    if (!_running || _lastTickAt <= 0) return false;
+    return DateTime.now().millisecondsSinceEpoch - _lastTickAt > 30000;
+  }
+
+  /// 中止采集：停止轮询，保留已拿到的结果，不删除蓝奏云已有文件
+  Future<void> _abortCollect() async {
+    final got = _results.where(_isOk).length;
+    final go = await Get.dialog<bool>(
+      AlertDialog(
+        title: const Text('中止本次采集？'),
+        content: Text(
+          '站点上的任务会继续跑完，但 App 将不再跟踪进度。'
+          '${got > 0 ? '\n\n已经生成的 $got 个蓝奏云链接会保留，仍可导入。' : ''}'
+          '\n\n之后可在「日志」子页查找结果。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Get.back(result: false),
+            child: const Text('继续等待'),
+          ),
+          TextButton(
+            onPressed: () => Get.back(result: true),
+            style: TextButton.styleFrom(foregroundColor: C.danger),
+            child: const Text('中止'),
+          ),
+        ],
+      ),
+    );
+    if (go != true) return;
+    if (!mounted) return;
+    _poll?.cancel();
+    _heartbeat?.cancel();
+    setState(() {
+      _running = false;
+      _status = 'aborted';
+    });
+    ToastUtil.info('已中止跟踪，可到「日志」子页查看结果');
+  }
+
+  /// 结束汇总弹窗：成功/失败/耗时 + 一键导入或重试
+  Future<void> _showSummary() async {
+    if (_summaryShown || _running) return;
+    if (_results.isEmpty) return;
+    _summaryShown = true;
+    final ok = _results.where(_isOk).toList();
+    final fail = _failedResults;
+    final sec = _elapsedSec;
+    final go = await Get.dialog<String>(
+      AlertDialog(
+        title: const Text('采集完成'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _miniStat('成功', ok.length, C.success),
+                const SizedBox(width: 14),
+                _miniStat('失败', fail.length, C.danger),
+                if (sec > 0) ...[
+                  const SizedBox(width: 14),
+                  Text(
+                    '耗时 ${sec}s',
+                    style: Ty.tiny.copyWith(color: C.t2),
+                  ),
+                ],
+              ],
+            ),
+            if (fail.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                '失败项大多是「站点写日志延迟」，点重试会先查找已有链接，'
+                '不会重复上传。',
+                style: Ty.tiny.copyWith(color: C.t3),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Get.back(result: null),
+            child: const Text('知道了'),
+          ),
+          if (fail.isNotEmpty)
+            TextButton(
+              onPressed: () => Get.back(result: 'retry'),
+              child: Text('重试失败（${fail.length}）'),
+            ),
+          if (ok.isNotEmpty)
+            FilledButton(
+              onPressed: () => Get.back(result: 'import'),
+              child: Text('导入库（${ok.length}）'),
+            ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    final links = _results.where((r) => r['ok'] == true).toList();
+    if (go == 'import' && links.isNotEmpty) {
+      await _import(links);
+    } else if (go == 'retry') {
+      await _retryFailed();
+    }
+  }
+
   Widget _progressCard() {
     final pct = _total > 0 ? (_cur / _total).clamp(0.0, 1.0) : 0.0;
     final doneLinks = _results.where((r) => r['ok'] == true).toList();
+    // 折叠态：只显示一行迷你进度条，方便边采集边浏览软件列表
+    if (_cardCollapsed) return _miniProgressBar(pct, doneLinks.length);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         context.pagePadding,
@@ -1301,19 +1497,55 @@ class _AdminCollectTabState extends State<AdminCollectTab>
                 else
                   Icon(Lz.checkCircle, size: 17, color: C.success),
                 const SizedBox(width: 8),
-                Text(
-                  _running ? '正在上传到你的蓝奏云…' : '采集结束',
-                  style: Ty.h3.copyWith(fontSize: 13.5, color: context.t1),
+                Expanded(
+                  child: Text(
+                    _stageText(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Ty.h3.copyWith(fontSize: 13.5, color: context.t1),
+                  ),
                 ),
-                const Spacer(),
+                if (_elapsedSec > 0) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    '${_elapsedSec}s',
+                    style: Ty.tiny.copyWith(color: context.t3),
+                  ),
+                ],
+                const SizedBox(width: 8),
                 Text(
                   '$_cur/$_total',
                   style: Ty.small.copyWith(color: context.t2),
+                ),
+                const SizedBox(width: 6),
+                // 折叠成迷你条
+                AppPressable(
+                  onTap: () => setState(() => _cardCollapsed = true),
+                  child: Icon(
+                    Lz.chevronUp,
+                    size: 16,
+                    color: context.t3,
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 9),
             KitProgress(value: pct, color: _running ? C.brand : C.success),
+            if (_stalled) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Icon(Lz.alertCircle, size: 12, color: C.gold),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      '30 秒没有新进展，可能站点繁忙，可继续等待或先看已生成链接',
+                      style: Ty.tiny.copyWith(fontSize: 10.5, color: C.gold),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 7),
             Row(
               children: [
@@ -1323,11 +1555,37 @@ class _AdminCollectTabState extends State<AdminCollectTab>
                 const SizedBox(width: 14),
                 _miniStat('总数', _total, C.brand),
                 const Spacer(),
-                if (_running)
+                if (_running) ...[
                   AppPressable(
-                    onTap: _finishFromLog,
+                    onTap: () {
+                      if (_fetching) return;
+                      _finishFromLog();
+                    },
                     child: Text(
-                      '立即取结果',
+                      _fetching ? '查询中…' : '查看已生成链接',
+                      style: Ty.tiny.copyWith(
+                        color: _fetching ? C.t3 : C.brand,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  AppPressable(
+                    onTap: _abortCollect,
+                    child: Text(
+                      '中止',
+                      style: Ty.tiny.copyWith(
+                        color: C.danger,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+                if (!_running && _results.isNotEmpty)
+                  AppPressable(
+                    onTap: _showSummary,
+                    child: Text(
+                      '结果汇总',
                       style: Ty.tiny.copyWith(
                         color: C.brand,
                         fontWeight: FontWeight.w700,
@@ -1546,6 +1804,74 @@ class _AdminCollectTabState extends State<AdminCollectTab>
       if (!_logScroll.hasClients) return;
       _logScroll.jumpTo(_logScroll.position.maxScrollExtent);
     });
+  }
+
+  /// 折叠后的迷你进度条：一行搞定，尽量不占列表空间
+  Widget _miniProgressBar(double pct, int okCount) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(context.pagePadding, 4, context.pagePadding, 4),
+      child: AdCard(
+        radius: R.md,
+        padding: const EdgeInsets.fromLTRB(11, 8, 8, 8),
+        child: Row(
+          children: [
+            if (_running)
+              const SizedBox(
+                width: 13,
+                height: 13,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Icon(Lz.checkCircle, size: 14, color: C.success),
+            const SizedBox(width: 7),
+            Text(
+              _running ? '采集中' : '已结束',
+              style: Ty.tiny.copyWith(
+                fontWeight: FontWeight.w800,
+                color: context.t1,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: KitProgress(
+                value: pct,
+                color: _running ? C.brand : C.success,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$_cur/$_total',
+              style: Ty.tiny.copyWith(color: context.t2),
+            ),
+            if (okCount > 0) ...[
+              const SizedBox(width: 6),
+              Icon(Lz.checkCircle2, size: 11, color: C.success),
+              const SizedBox(width: 2),
+              Text(
+                '$okCount',
+                style: Ty.tiny.copyWith(
+                  fontSize: 10.5,
+                  color: C.success,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+            const SizedBox(width: 4),
+            AppPressable(
+              onTap: () => setState(() => _cardCollapsed = false),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Icon(
+                  Lz.chevronDown,
+                  size: 16,
+                  color: context.t3,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _miniStat(String label, int v, Color color) => Row(

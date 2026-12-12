@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../utils/err_text.dart';
 
@@ -27,6 +28,20 @@ class _CollectLogsViewState extends State<CollectLogsView>
   List<Map<String, dynamic>> _groups = [];
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
+
+  /// 1213：筛选 —— 0 全部 / 1 未入库 / 2 已入库
+  int _filter = 0;
+
+  /// 当前筛选后要展示的条目
+  List<Map<String, dynamic>> get _shown {
+    if (_filter == 1) {
+      return _items.where((e) => (e['in_lib'] ?? 0) == 0).toList();
+    }
+    if (_filter == 2) {
+      return _items.where((e) => (e['in_lib'] ?? 0) == 1).toList();
+    }
+    return _items;
+  }
 
   @override
   bool get wantKeepAlive => true;
@@ -86,14 +101,19 @@ class _CollectLogsViewState extends State<CollectLogsView>
           if (_items.isNotEmpty) ...[
             const AdSection(title: '可导入的软件', accent: C.mint),
             const SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
-                '站点日志里共 ${_items.length} 条结果链接。点「导入」可加入你的软件库。',
-                style: Ty.tiny.copyWith(color: context.t3, height: 1.5),
+            _filterBar(),
+            const SizedBox(height: 8),
+            ..._shown.map(_itemCard),
+            if (_shown.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: Center(
+                  child: Text(
+                    _filter == 1 ? '没有待入库的软件，全部已入库' : '该筛选下暂无记录',
+                    style: Ty.small.copyWith(color: context.t3),
+                  ),
+                ),
               ),
-            ),
-            ..._items.map(_itemCard),
           ],
         ],
       ),
@@ -252,49 +272,172 @@ class _CollectLogsViewState extends State<CollectLogsView>
     );
   }
 
-  Widget _itemCard(Map<String, dynamic> it) {
-    final name = (it['name'] ?? '').toString();
-    final url = (it['url'] ?? '').toString();
-    return AdCard(
-      margin: const EdgeInsets.only(bottom: 7),
-      radius: R.sm,
-      padding: const EdgeInsets.all(11),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Ty.small.copyWith(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: context.t1,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  url,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Ty.tiny.copyWith(fontSize: 10.5, color: C.brand),
-                ),
-              ],
+  /// 筛选条：全部 / 未入库 / 已入库，带计数
+  Widget _filterBar() {
+    final total = _items.length;
+    final notIn = _items.where((e) => (e['in_lib'] ?? 0) == 0).length;
+    final inLib = total - notIn;
+    Widget chip(String label, int v, int idx, Color color) {
+      final on = _filter == idx;
+      return AppPressable(
+        onTap: () => setState(() => _filter = idx),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+          decoration: BoxDecoration(
+            color: on ? color.withAlpha(context.isDark ? 46 : 30) : Colors.transparent,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(
+              color: on ? color.withAlpha(140) : context.t3.withAlpha(46),
+              width: 1,
             ),
           ),
-          const SizedBox(width: 8),
-          MiniAction(
-            label: '导入',
-            icon: Lz.download,
-            color: C.mint,
-            onTap: () => _import(it),
+          child: Text(
+            '$label $v',
+            style: Ty.tiny.copyWith(
+              fontSize: 11.5,
+              color: on ? color : context.t3,
+              fontWeight: on ? FontWeight.w800 : FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Wrap(
+      spacing: 7,
+      runSpacing: 6,
+      children: [
+        chip('全部', total, 0, C.brand),
+        chip('未入库', notIn, 1, C.warning),
+        chip('已入库', inLib, 2, C.mint),
+      ],
+    );
+  }
+
+  /// 采集日志条目：补全展示（大小 / 描述 / 批次时间 / 入库状态 / 链接）
+  Widget _itemCard(Map<String, dynamic> it) {
+    final name = (it['name'] ?? '').toString();
+    // ★ 站点给的是 JSON 转义形态（https:\/\/xxx），展示前要还原
+    final url = (it['url'] ?? '')
+        .toString()
+        .replaceAll(r'\/', '/');
+    final desc = (it['desc'] ?? '').toString().trim();
+    final size = (it['size'] ?? '').toString().trim();
+    final ver = (it['lib_version'] ?? '').toString().trim();
+    final inLib = (it['in_lib'] ?? 0) == 1;
+    final taskTime = (it['task_time'] ?? '').toString().trim();
+
+    return AdCard(
+      margin: const EdgeInsets.only(bottom: 8),
+      radius: R.sm,
+      padding: const EdgeInsets.fromLTRB(11, 10, 11, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 标题行：名称 + 大小 + 入库徽标
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Ty.small.copyWith(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: context.t1,
+                    height: 1.3,
+                  ),
+                ),
+              ),
+              if (size.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Text(
+                  size,
+                  style: Ty.tiny.copyWith(
+                    fontSize: 10.5,
+                    color: context.t3,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+              const SizedBox(width: 6),
+              Pill(
+                inLib ? (ver.isNotEmpty ? '已入库 $ver' : '已入库') : '未入库',
+                color: inLib ? C.mint : C.warning,
+                small: true,
+              ),
+            ],
+          ),
+          // 描述（完整展示，最多 4 行）
+          if (desc.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(
+              desc,
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              style: Ty.tiny.copyWith(
+                fontSize: 11.5,
+                color: context.t2,
+                height: 1.55,
+              ),
+            ),
+          ],
+          const SizedBox(height: 7),
+          // 底部：批次时间 + 链接 + 导入按钮
+          Row(
+            children: [
+              if (taskTime.isNotEmpty) ...[
+                Icon(Lz.history, size: 11, color: context.t3),
+                const SizedBox(width: 3),
+                Text(
+                  taskTime,
+                  style: Ty.tiny.copyWith(fontSize: 10, color: context.t3),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: AppPressable(
+                  onTap: () => _copyUrl(url),
+                  child: Row(
+                    children: [
+                      Icon(Lz.link, size: 11, color: C.brand),
+                      const SizedBox(width: 3),
+                      Expanded(
+                        child: Text(
+                          url,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Ty.tiny.copyWith(
+                            fontSize: 10,
+                            color: C.brand,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              MiniAction(
+                label: inLib ? '更新' : '导入',
+                icon: inLib ? Lz.refreshCw : Lz.download,
+                color: inLib ? C.warning : C.mint,
+                onTap: () => _import(it),
+              ),
+            ],
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _copyUrl(String url) async {
+    if (url.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: url));
+    ToastUtil.success('链接已复制');
   }
 
   Future<void> _import(Map<String, dynamic> it) async {
@@ -316,15 +459,34 @@ class _CollectLogsViewState extends State<CollectLogsView>
     );
     if (ok != true) return;
     try {
-      final r = await AdminService.instance.collectImport([
-        {
-          'name': it['name'],
-          'url': it['url'],
-          'desc': it['desc'],
-          'category': it['category'],
-        },
-      ]);
-      ToastUtil.success('已导入 ${r['added']} 条，跳过重复 ${r['skipped']} 条');
+      final r = await AdminService.instance.collectImport(
+        [
+          {
+            'name': it['name'],
+            // ★ 后端/入库都要真 URL，站点给的是 JSON 转义形态，先还原
+            'url': (it['url'] ?? '')
+                .toString()
+                .replaceAll(r'\/', '/'),
+            'desc': it['desc'],
+            'size': it['size'] ?? '',
+            'version': it['lib_version'] ?? '',
+          },
+        ],
+        // 已入库的走「覆盖更新」，否则跳过重复后再也更新不了
+        updateExisting: (it['in_lib'] ?? 0) == 1,
+        skipExisting: true,
+      );
+      final added = r['added'] ?? 0;
+      final updated = r['updated'] ?? 0;
+      final skipped = r['skipped'] ?? 0;
+      if (added > 0) {
+        ToastUtil.success('已导入 $added 条，跳过重复 $skipped 条');
+      } else if (updated > 0) {
+        ToastUtil.success('已更新 $updated 条（库内版本已是最新或已更新）');
+      } else {
+        ToastUtil.info('未新增：跳过重复 $skipped 条');
+      }
+      if (mounted) _load();
     } catch (e) {
       ToastUtil.error(ErrText.of(e));
     }
