@@ -617,7 +617,7 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
   ///   第一行 = 已选数量 + 全选/全不选 + 退出；第二行 = 批量补单 + 批量删除。
   ///   之前是单行 Row 塞了 5 个 MiniAction，1080p 屏上「批量补单」直接被挤出去。
   Widget _batchBar() {
-    final n = _sel.size;
+    final n = _sel.length;
     final allCount = _list.where((o) {
       final paid = o['status'] == 1 || o['status'] == '1';
       return !paid && '${o['out_trade_no'] ?? ''}'.isNotEmpty;
@@ -751,9 +751,7 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
       AlertDialog(
         title: Text('删除 $paidCnt 笔订单'),
         content: Text(
-          '将删除 $paidCnt 笔订单记录。
-
-'
+          '将删除 $paidCnt 笔订单记录。\n\n'
           '注意：只删除记录，不会回收已开通的会员或余额。此操作不可恢复。',
         ),
         actions: [
