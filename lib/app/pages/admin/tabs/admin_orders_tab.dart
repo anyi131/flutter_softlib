@@ -273,6 +273,42 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
             height: 40,
             onPressed: _load,
           ),
+          const SizedBox(width: 6),
+          // 1213BATCH2：显式「批量」入口。之前只能长按订单卡才能进选择模式，
+          // 没有任何提示，用户根本发现不了批量补单。
+          SizedBox(
+            height: 40,
+            child: OutlinedButton.icon(
+              onPressed: () {
+                setState(() {
+                  _selectMode = !_selectMode;
+                  if (!_selectMode) _sel.clear();
+                });
+              },
+              icon: Icon(
+                _selectMode ? Lz.x : Lz.checkCircle2,
+                size: 16,
+                color: _selectMode ? C.danger : C.brand,
+              ),
+              label: Text(
+                _selectMode ? '退出' : '批量',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: _selectMode ? C.danger : C.brand,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                side: BorderSide(
+                  color: (_selectMode ? C.danger : C.brand).withAlpha(90),
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(R.md),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -576,9 +612,20 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
     });
   }
 
-  /// ★ 1213：批量操作栏
+  /// ★ 1213BATCH：批量操作栏
+  ///   改为「两行 + 每个按钮可横向滚动」，彻底解决窄屏被裁掉的问题：
+  ///   第一行 = 已选数量 + 全选/全不选 + 退出；第二行 = 批量补单 + 批量删除。
+  ///   之前是单行 Row 塞了 5 个 MiniAction，1080p 屏上「批量补单」直接被挤出去。
   Widget _batchBar() {
-    final n = _sel.length;
+    final n = _sel.size;
+    final allCount = _list.where((o) {
+      final paid = o['status'] == 1 || o['status'] == '1';
+      return !paid && '${o['out_trade_no'] ?? ''}'.isNotEmpty;
+    }).length;
+
+    Widget chip(String label, IconData icon, Color color, VoidCallback onTap) =>
+        MiniAction(label: label, icon: icon, color: color, onTap: onTap);
+
     return Padding(
       padding: EdgeInsets.fromLTRB(
         context.pagePadding,
@@ -587,66 +634,164 @@ class _AdminOrdersTabState extends State<AdminOrdersTab>
         6,
       ),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
         decoration: BoxDecoration(
           color: C.brand.withAlpha(context.isDark ? 34 : 20),
           borderRadius: BorderRadius.circular(R.md),
           border: Border.all(color: C.brand.withAlpha(70)),
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '已选 $n 笔',
-              style: Ty.small.copyWith(
-                color: context.t1,
-                fontWeight: FontWeight.w800,
+            // ── 第一行：数量 + 全选 + 退出
+            Row(
+              children: [
+                Icon(Lz.checkCircle2, size: 14, color: C.brand),
+                const SizedBox(width: 5),
+                Text(
+                  '已选 $n${n > 0 ? ' 笔' : ''}',
+                  style: Ty.small.copyWith(
+                    color: context.t1,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const Spacer(),
+                chip(
+                  n >= allCount && allCount > 0 ? '取消全选' : '全选待支付',
+                  Lz.checkCircle2,
+                  C.brand,
+                  () {
+                    setState(() {
+                      if (n >= allCount && allCount > 0) {
+                        _sel.clear();
+                      } else {
+                        for (final o in _list) {
+                          final isPaid =
+                              o['status'] == 1 || o['status'] == '1';
+                          if (isPaid) continue;
+                          final no = '${o['out_trade_no'] ?? ''}';
+                          if (no.isNotEmpty) _sel.add(no);
+                        }
+                      }
+                    });
+                  },
+                ),
+                const SizedBox(width: 6),
+                chip('退出', Lz.x, C.t3, () {
+                  setState(() {
+                    _selectMode = false;
+                    _sel.clear();
+                  });
+                }),
+              ],
+            ),
+            // ── 第二行：批量动作（可横向滚动，永不裁切）
+            const SizedBox(height: 7),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  chip(
+                    n > 0 ? '批量补单（$n）' : '批量补单',
+                    Lz.checkCircle2,
+                    n > 0 ? C.success : context.t3,
+                    () {
+                      if (n == 0) {
+                        ToastUtil.error('请先勾选订单');
+                        return;
+                      }
+                      _deliverBatch(_sel.toList());
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                  chip(
+                    n > 0 ? '批量删除（$n）' : '批量删除',
+                    Lz.trash2,
+                    n > 0 ? C.danger : context.t3,
+                    () {
+                      if (n == 0) {
+                        ToastUtil.error('请先勾选订单');
+                        return;
+                      }
+                      _deleteBatch();
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                  chip('清空', Lz.x, C.t3, () => setState(() => _sel.clear())),
+                ],
               ),
-            ),
-            const SizedBox(width: 8),
-            MiniAction(
-              label: '全选待支付',
-              icon: Lz.checkCircle2,
-              color: C.t3,
-              onTap: () {
-                setState(() {
-                  for (final o in _list) {
-                    final isPaid = o['status'] == 1 || o['status'] == '1';
-                    if (isPaid) continue;
-                    final no = '${o['out_trade_no'] ?? ''}';
-                    if (no.isNotEmpty) _sel.add(no);
-                  }
-                });
-              },
-            ),
-            const SizedBox(width: 6),
-            MiniAction(
-              label: '清空',
-              icon: Lz.x,
-              color: C.t3,
-              onTap: () => setState(() => _sel.clear()),
-            ),
-            const Spacer(),
-            if (n > 0)
-              MiniAction(
-                label: '批量补单',
-                icon: Lz.checkCircle2,
-                color: C.success,
-                onTap: () => _deliverBatch(_sel.toList()),
-              ),
-            const SizedBox(width: 6),
-            MiniAction(
-              label: '退出',
-              icon: Lz.x,
-              color: C.danger,
-              onTap: () => setState(() {
-                _selectMode = false;
-                _sel.clear();
-              }),
             ),
           ],
         ),
       ),
     );
+  }
+
+  /// ★ 1213BATCH：批量删除（逐笔 DELETE，已支付的也可删，仅删记录不回收会员）
+  Future<void> _deleteBatch() async {
+    final nos = _sel.toList();
+    if (nos.isEmpty) return;
+    // 把订单号换成 id
+    final ids = <int>[];
+    for (final no in nos) {
+      for (final o in _list) {
+        if ('${o['out_trade_no'] ?? ''}' == no) {
+          final id = int.tryParse('${o['id'] ?? 0}') ?? 0;
+          if (id > 0) ids.add(id);
+          break;
+        }
+      }
+    }
+    if (ids.isEmpty) {
+      ToastUtil.error('选中的订单缺少 ID，请刷新后重试');
+      return;
+    }
+    final paidCnt = ids.length;
+    final go = await Get.dialog<bool>(
+      AlertDialog(
+        title: Text('删除 $paidCnt 笔订单'),
+        content: Text(
+          '将删除 $paidCnt 笔订单记录。
+
+'
+          '注意：只删除记录，不会回收已开通的会员或余额。此操作不可恢复。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Get.back(result: false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: C.danger),
+            onPressed: () => Get.back(result: true),
+            child: const Text('确认删除'),
+          ),
+        ],
+      ),
+    );
+    if (go != true) return;
+
+    var ok = 0;
+    var fail = 0;
+    for (final id in ids) {
+      try {
+        await _svc.deleteOrder(id);
+        ok++;
+      } catch (_) {
+        fail++;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _selectMode = false;
+      _sel.clear();
+    });
+    if (fail == 0) {
+      ToastUtil.success('已删除 $ok 笔订单');
+    } else {
+      ToastUtil.error('成功 $ok 笔，失败 $fail 笔');
+    }
+    _load();
   }
 
   /// ★ 1213：批量补单（后端幂等，已支付自动跳过）

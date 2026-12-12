@@ -22,6 +22,7 @@ import 'collect_account_card.dart';
 import 'collect_dirs_view.dart';
 import 'collect_logs_view.dart';
 import 'collect_lzy_account_view.dart';
+import 'collect_vip_card.dart'; // ★ 1213VIP：版权梦积分兑换常驻卡
 import '../../../design/lucide.dart';
 
 /// 后台 · 采集（版权梦）
@@ -284,6 +285,9 @@ class _AdminCollectTabState extends State<AdminCollectTab>
     if (!_loggedIn) return _needCookie();
     return Column(
       children: [
+        // ★ 1213VIP：版权梦会员（积分兑换 VIP / 签到）常驻顶部，
+        //   不再藏在「软件统计」第 5 个子页签里
+        const CollectVipCard(),
         _subBar(),
         Expanded(
           child: IndexedStack(
