@@ -8,6 +8,8 @@ import '../admin_ui_kit.dart';
 import '../../../api/admin_service.dart';
 import '../../../design/ui.dart';
 import '../../../design/lucide.dart';
+import '../../../utils/toast_util.dart';
+import 'package:get/get.dart';
 
 /// ═══════════════════════════════════════════════════════════════
 /// ★ 1016：概览 · 软件数据（商业化总览卡）
@@ -28,6 +30,10 @@ class _CollectStatsCardState extends State<CollectStatsCard> {
   int _count = 0;
   Map<String, dynamic> _totals = {};
   List<Map<String, dynamic>> _top = [];
+
+  /// ★ 1213：版权梦会员状态（积分 / VIP 剩余天数）
+  Map<String, dynamic> _vip = {};
+  bool _vipBusy = false;
 
   @override
   void initState() {
@@ -58,6 +64,8 @@ class _CollectStatsCardState extends State<CollectStatsCard> {
         _top = top;
         _loading = false;
       });
+      // ★ 1213：会员信息单独拉，失败不影响主数据
+      _loadVip();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -68,6 +76,166 @@ class _CollectStatsCardState extends State<CollectStatsCard> {
   }
 
   int _v(String k) => int.tryParse('${_totals[k] ?? 0}') ?? 0;
+
+  // ═══════════════ ★ 1213：版权梦会员 / 积分 ═══════════════
+
+  Future<void> _loadVip() async {
+    try {
+      final d = await AdminService.instance.collectVipInfo();
+      if (!mounted) return;
+      setState(() => _vip = d);
+    } catch (_) {
+      // 静默：会员信息失败不影响统计
+    }
+  }
+
+  int get _score => int.tryParse('${_vip['score'] ?? -1}') ?? -1;
+  int get _vipDays => int.tryParse('${_vip['vip_days'] ?? 0}') ?? 0;
+  bool get _vipExpired => _vip.isNotEmpty && _vipDays <= 0;
+
+  /// 会员状态条：积分余额 + VIP 剩余，到期高亮并给兑换入口
+  Widget _vipBar(BuildContext context) {
+    if (_vip.isEmpty) return const SizedBox.shrink();
+    final expired = _vipExpired;
+    final color = expired ? C.danger : C.success;
+    final scoreTxt = _score < 0 ? '--' : '$_score';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+        decoration: BoxDecoration(
+          color: color.withAlpha(context.isDark ? 30 : 18),
+          borderRadius: BorderRadius.circular(R.md),
+          border: Border.all(color: color.withAlpha(expired ? 90 : 50)),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              expired ? Lz.alertTriangle : Lz.crown,
+              size: 15,
+              color: color,
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                expired ? '版权梦 VIP 已到期' : '版权梦 VIP 剩余 $_vipDays 天',
+                style: Ty.small.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: context.t1,
+                ),
+              ),
+            ),
+            Icon(Lz.wallet, size: 14, color: context.t3),
+            const SizedBox(width: 3),
+            Text(
+              scoreTxt,
+              style: Ty.small.copyWith(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: C.gold,
+              ),
+            ),
+            const SizedBox(width: 8),
+            MiniAction(
+              label: expired ? '兑换会员' : '积分明细',
+              icon: Lz.gift,
+              color: color,
+              onTap: () { if (!_vipBusy) _showVipSheet(expired); },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 兑换弹窗：显示积分明细 + 报价，用户确认才扣积分
+  Future<void> _showVipSheet(bool expired) async {
+    setState(() => _vipBusy = true);
+    Map<String, dynamic> price;
+    try {
+      price = await AdminService.instance.collectVipPrice();
+    } catch (e) {
+      if (mounted) setState(() => _vipBusy = false);
+      if (mounted) ToastUtil.error(ErrText.of(e));
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _vipBusy = false);
+
+    final cost = int.tryParse('${price['cost'] ?? 0}') ?? 0;
+    final days = int.tryParse('${price['days'] ?? 0}') ?? 0;
+    final score = int.tryParse('${price['score'] ?? 0}') ?? 0;
+    final vipDays = int.tryParse('${price['vip_days'] ?? 0}') ?? 0;
+    final affordable = score >= cost;
+
+    final go = await Get.dialog<bool>(
+      AlertDialog(
+        title: Text(expired ? '版权梦 VIP 已到期' : '积分兑换 VIP'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _row('当前积分', '$score'),
+            _row('VIP 剩余', '$vipDays 天'),
+            const Divider(height: 18),
+            _row('兑换价格', '$cost 积分 / $days 天'),
+            const SizedBox(height: 10),
+            Text(
+              affordable
+                  ? '兑换后剩余 ${score - cost} 积分，VIP 时长将叠加 $days 天。'
+                  : '积分不足，还差 ${cost - score} 积分。可在版权梦后台签到获取积分。',
+              style: Ty.tiny.copyWith(
+                fontSize: 12,
+                color: affordable ? context.t3 : C.danger,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Get.back(result: false),
+            child: const Text('取消'),
+          ),
+          if (affordable)
+            FilledButton(
+              onPressed: () => Get.back(result: true),
+              child: Text('用 $cost 积分兑换'),
+            ),
+        ],
+      ),
+    );
+    if (go == true) await _doExchange();
+  }
+
+  Widget _row(String k, String v) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Row(
+      children: [
+        Text(k, style: Ty.small.copyWith(fontSize: 12.5, color: context.t3)),
+        const Spacer(),
+        Text(
+          v,
+          style: Ty.small.copyWith(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w800,
+            color: context.t1,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Future<void> _doExchange() async {
+    try {
+      final r = await AdminService.instance.collectVipExchange();
+      final msg = '${r['msg'] ?? '兑换成功'}';
+      ToastUtil.success(msg.isEmpty ? '兑换成功' : msg);
+      await _loadVip();
+    } catch (e) {
+      ToastUtil.error(ErrText.of(e));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -151,6 +319,7 @@ class _CollectStatsCardState extends State<CollectStatsCard> {
             ],
           ),
           const SizedBox(height: 13),
+          _vipBar(context),
           Row(
             children: [
               _cell(

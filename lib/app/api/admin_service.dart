@@ -244,6 +244,23 @@ class AdminService {
     return J.map(m['data']);
   }
 
+  /// ★ 1213：版权梦积分明细（积分余额 + VIP 剩余天数 + 今日是否已签到）
+  ///   返回 {ok, account, score, vip_days, vip_active, signed}
+  Future<Map<String, dynamic>> collectVipInfo() =>
+      collectEx('vip_info');
+
+  /// ★ 1213：积分兑换 VIP 报价 {ok, cost, days, score, vip_days, affordable}
+  Future<Map<String, dynamic>> collectVipPrice() =>
+      collectEx('vip_price');
+
+  /// ★ 1213：执行积分兑换 VIP {ok, msg, score, vip_days}
+  Future<Map<String, dynamic>> collectVipExchange() =>
+      collectEx('vip_exchange');
+
+  /// ★ 1213：每日签到 {ok, msg, score}
+  Future<Map<String, dynamic>> collectVipSign() =>
+      collectEx('vip_sign');
+
   /// ★ 1016：下载记录（成功/失败 + 失败原因）
   Future<Map<String, dynamic>> downloadLogs({
     int page = 1,
