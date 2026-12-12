@@ -31,6 +31,7 @@ class _CollectStatsViewState extends State<CollectStatsView> {
   int _page = 1;
   bool _loading = true;
   bool _loadingMore = false;
+  bool _refreshing = false;   // ★ 1213：刷新中（按钮转圈 + 禁用重复点击）
   bool _hasMore = true;
   String _err = '';
 
@@ -43,7 +44,7 @@ class _CollectStatsViewState extends State<CollectStatsView> {
   Future<void> _load({bool reset = false}) async {
     if (reset) {
       setState(() {
-        _loading = true;
+        _loading = _items.isEmpty;   // 已有数据时保留旧列表，避免整页闪成骨架
         _err = '';
         _page = 1;
         _hasMore = true;
@@ -54,9 +55,12 @@ class _CollectStatsViewState extends State<CollectStatsView> {
     }
     try {
       // ★ 1016：一次抓 50 个（服务端内部翻 5 页），并用服务端返回的 nextPage 翻页
+      // ★ 1213：reset（下拉刷新 / 点刷新）带 force=1，绕过服务端 5 分钟缓存，
+      //   否则用户点「刷新」看到的还是老数据 → 以为按钮坏了。
       final d = await _svc.collectEx('app_stats_all', {
         'page': _page,
         'limit': 50,
+        if (reset) 'force': 1,
       });
       final list = ((d['items'] as List?) ?? [])
           .whereType<Map>()
@@ -94,10 +98,34 @@ class _CollectStatsViewState extends State<CollectStatsView> {
   Widget build(BuildContext context) {
     if (_loading && _items.isEmpty) return const LoadingState(text: '加载软件数据…');
     if (_err.isNotEmpty && _items.isEmpty) {
-      return EmptyState(
-        text: _err,
-        hint: '下拉重试',
-        icon: Lz.alertCircle,
+      // ★ 1213：错误态原来用 EmptyState（不可滚动）→ Column 里下拉刷新永远不触发。
+      //   改成 ListView 包住，下拉和「重试」按钮都能用。
+      return RefreshIndicator(
+        onRefresh: () => _load(reset: true),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            context.pagePadding,
+            40,
+            context.pagePadding,
+            30,
+          ),
+          children: [
+            EmptyState(
+              text: _err,
+              hint: '下拉重试，或点下面的按钮',
+              icon: Lz.alertCircle,
+            ),
+            const SizedBox(height: 6),
+            Center(
+              child: SoftButton(
+                label: '重新加载',
+                icon: Lz.refreshCw,
+                onPressed: () => _load(reset: true),
+              ),
+            ),
+          ],
+        ),
       );
     }
     return RefreshIndicator(
@@ -119,9 +147,20 @@ class _CollectStatsViewState extends State<CollectStatsView> {
             accent: C.brand,
           ),
           const SizedBox(height: 8),
-          if (_items.isEmpty)
-            const EmptyState(text: '暂无软件数据', hint: '采集到软件后这里会显示启动/加群等统计')
-          else
+          if (_items.isEmpty) ...[
+            const EmptyState(
+              text: '暂无软件数据',
+              hint: '采集到软件后这里会显示启动/加群等统计',
+            ),
+            const SizedBox(height: 6),
+            Center(
+              child: SoftButton(
+                label: '重新加载',
+                icon: Lz.refreshCw,
+                onPressed: () => _load(reset: true),
+              ),
+            ),
+          ] else
             ..._items.map(_appCard),
           if (_hasMore) ...[
             const SizedBox(height: 8),
@@ -177,9 +216,24 @@ class _CollectStatsViewState extends State<CollectStatsView> {
               Expanded(
                 child: Text('软件数据总览', style: Ty.h3.copyWith(color: context.t1)),
               ),
+              // ★ 1213：刷新按钮 —— 原来 onPressed 直接 _load，但因为服务端 5 分钟缓存
+              //   点完界面没变化，用户以为「按钮不可用」。现在带 force=1 且转圈反馈。
               IconButton(
-                onPressed: () => _load(reset: true),
-                icon: Icon(Lz.refreshCw, size: 19, color: context.t3),
+                onPressed: () {
+                  if (_refreshing) return;
+                  setState(() => _refreshing = true);
+                  _load(reset: true).whenComplete(() {
+                    if (mounted) setState(() => _refreshing = false);
+                  });
+                },
+                icon: _refreshing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(Lz.refreshCw, size: 19, color: context.t3),
+                tooltip: '刷新',
                 visualDensity: VisualDensity.compact,
               ),
             ],
