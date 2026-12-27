@@ -190,6 +190,14 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
     (Lz.languages, '内置浏览器', C.violet, 'App 内嵌网页打开', 'webview'),
   ];
 
+  /// ★ 1228：按 id 找软件标题（弹窗里列已选名单用）
+  String _titleOf(int id) {
+    for (final a in _list) {
+      if (int.tryParse('${a['id']}') == id) return '${a['title'] ?? ''}';
+    }
+    return '#$id';
+  }
+
   void _toggleSel(int id) {
     if (id <= 0) return;
     setState(() {
@@ -207,6 +215,8 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
       ToastUtil.info('请先勾选要补全的软件');
       return;
     }
+    // ★ 1228：防重入 —— 补全在跑的时候再点一次（单个/全量都可能）会发两次请求
+    if (_filling) return;
     setState(() => _filling = true);
     try {
       final r = await _svc.appFill(ids: ids, all: all);
@@ -222,8 +232,15 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
       });
       final raw = r['details'];
       final details = raw is List ? raw : const [];
+      // ★ 1228：单个软件的补全，标题要写明「只补这 1 个」——
+      //   原来无论单选还是全量都只写「补全结果」，用户看着像把全部软件都补了
+      final scope = all
+          ? '全部软件'
+          : ((ids?.length ?? 0) <= 1
+              ? '单个软件'
+              : '已选 ${ids?.length ?? 0} 个');
       _showFillResult(
-        '检查 $total 个 · 补全 $filled · 已完整 $skipped · 失败 $failed',
+        '$scope · 检查 $total 个 · 补全 $filled · 已完整 $skipped · 失败 $failed',
         details,
       );
       await _load(silent: true);
@@ -235,14 +252,67 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
 
   Future<void> _confirmFillAll() async {
  if (!mounted) return; // 1107r
-    final ok = await showDialog<bool>(
+    // ★ 1228：改成统一玻璃弹窗（原来用原生 AlertDialog，只有两行黑字，太素）
+    final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('一键补全缺失参数'),
-        content: const Text(
-          '将扫描所有「信息不全」的蓝奏云软件，'
-          '自动补齐图标 / 大小 / 简介 / 版本号。\n\n'
-          '信息已完整的软件不会被改动，是否继续？',
+      builder: (ctx) => AppDialog(
+        title: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: C.success.withAlpha(28),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: const Icon(Lz.wand2, size: 17, color: C.success),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(child: Text('一键补全缺失参数')),
+          ],
+        ),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '扫描所有「信息不全」的软件，自动补齐缺失字段。',
+              style: Ty.small.copyWith(color: ctx.t2, height: 1.5),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: const [
+                _FillFieldChip('图标', Icons.image_outlined),
+                _FillFieldChip('大小', Icons.sd_storage_outlined),
+                _FillFieldChip('简介', Icons.notes_rounded),
+                _FillFieldChip('版本号', Icons.sell_outlined),
+                _FillFieldChip('截图', Icons.photo_library_outlined),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: ctx.t3.withAlpha(16),
+                borderRadius: BorderRadius.circular(R.sm),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Lz.info, size: 14, color: ctx.t3),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '字段已完整的软件不会被改动；补不到的会写明缺哪项与原因。',
+                      style: Ty.tiny.copyWith(color: ctx.t3, height: 1.5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -291,28 +361,39 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
                       itemBuilder: (_, i) {
                         final d = Map<String, dynamic>.from(details[i] as Map);
                         final success = '${d['ok'] ?? 0}' == '1';
+                        // ★ 1228：note 原来挤在右侧一行（「缺截图，采集源与蓝奏云都取不到」这类长文案
+                        //   会溢出/被截断），改成上下两行：标题一行 + 说明一行
                         return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              success
-                                  ? Lz.checkCircle
-                                  : Lz.alertCircle,
-                              size: 16,
-                              color: success ? C.success : C.danger,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                '${d['title'] ?? ''}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Ty.small.copyWith(color: ctx.t2),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 1),
+                              child: Icon(
+                                success
+                                    ? Lz.checkCircle
+                                    : Lz.alertCircle,
+                                size: 16,
+                                color: success ? C.success : C.danger,
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Text(
-                              '${d['note'] ?? ''}',
-                              style: Ty.tiny.copyWith(color: ctx.t3),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${d['title'] ?? ''}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Ty.small.copyWith(color: ctx.t2),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${d['note'] ?? ''}',
+                                    style: Ty.tiny.copyWith(color: ctx.t3),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         );
@@ -424,46 +505,66 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
     }
     final isVip = ValueNotifier<bool>(false);
     final price = TextEditingController();
-    final go = await showDialog<bool>(
+    // ★ 1228：统一玻璃弹窗（原来 AlertDialog 两个裸 Radio 太素）
+    final go = await showGlassDialog<bool>(
       context: context,
       builder: (dctx) => ValueListenableBuilder<bool>(
         valueListenable: isVip,
-        builder: (ctx, vip, __) => AlertDialog(
-          title: Text('设置会员下载（已选 ${target.length} 个）'),
+        builder: (ctx, vip, __) => AppDialog(
+          title: Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: C.gold.withAlpha(28),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(Lz.crown, size: 17, color: C.gold),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Text('设置会员下载（已选 ${target.length} 个）')),
+            ],
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 1109: Flutter 3.32+ RadioListTile 的 groupValue/onChanged 已废弃，
-              //   改由 RadioGroup 统一管理选中值
-              RadioGroup<bool>(
+              _FillChoiceCard<bool>(
+                value: false,
                 groupValue: vip,
                 onChanged: (v) => isVip.value = v ?? false,
-                child: const Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    RadioListTile<bool>(
-                      value: false,
-                      title: Text('免费下载'),
-                    ),
-                    RadioListTile<bool>(
-                      value: true,
-                      title: Text('会员专享'),
-                    ),
-                  ],
-                ),
+                icon: Icons.lock_open_rounded,
+                color: C.success,
+                title: '免费下载',
+                subtitle: '所有用户都能直接下载安装',
+              ),
+              const SizedBox(height: 8),
+              _FillChoiceCard<bool>(
+                value: true,
+                groupValue: vip,
+                onChanged: (v) => isVip.value = v ?? false,
+                icon: Lz.crown,
+                color: C.gold,
+                title: '会员专享',
+                subtitle: '仅 VIP 用户可下载（可设单独购买价）',
               ),
               if (vip) ...[
+                const SizedBox(height: 10),
                 TextField(
                   controller: price,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: '会员价 / 购买价（¥，可留空）',
                     isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(R.md),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Text(
                   '填了价格后：会员可免费下，非会员需用余额购买',
                   style: Ty.tiny.copyWith(color: ctx.t3),
@@ -538,11 +639,90 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
       ToastUtil.info('请先勾选要删除的软件');
       return;
     }
-    final go = await showDialog<bool>(
+    // ★ 1228：统一玻璃弹窗 + 危险操作警示块
+    final go = await showGlassDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('批量删除 ${target.length} 个软件'),
-        content: const Text('删除后无法恢复，服务器上的安装包文件也会一并删除。\n\n确定继续吗？'),
+      builder: (ctx) => AppDialog(
+        title: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: C.danger.withAlpha(28),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: const Icon(Lz.trash, size: 17, color: C.danger),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Text('删除 ${target.length} 个软件')),
+          ],
+        ),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+              decoration: BoxDecoration(
+                color: C.danger.withAlpha(18),
+                borderRadius: BorderRadius.circular(R.sm),
+                border: Border.all(color: C.danger.withAlpha(70), width: 1),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Lz.alertCircle, size: 15, color: C.danger),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      '删除后无法恢复，服务器上的安装包文件也会一并删除。',
+                      style: Ty.small.copyWith(color: C.danger, height: 1.5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '已选中的软件：',
+              style: Ty.tiny.copyWith(color: ctx.t3),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final id in target.take(6))
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ctx.t3.withAlpha(16),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    // 长标题截断：Wrap 里宽度不受限，给个上限防止撑破弹窗
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 130),
+                      child: Text(
+                        _titleOf(id),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Ty.tiny.copyWith(color: ctx.t2),
+                      ),
+                    ),
+                  ),
+                if (target.length > 6)
+                  Text(
+                    '… 等共 ${target.length} 个',
+                    style: Ty.tiny.copyWith(color: ctx.t3),
+                  ),
+              ],
+            ),
+          ],
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -740,115 +920,115 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
                 ],
               ),
               const SizedBox(height: 9),
-              // ★ 一键补全缺失参数（单选 / 多选）
-              Row(
-                children: [
-                  _miniBtn(
-                    icon: Lz.wand2,
-                    label: _filling ? '补全中…' : '一键补全',
-                    color: C.success,
-                    onTap: _filling ? null : _confirmFillAll,
-                  ),
-                  const SizedBox(width: 8),
-                  if (!_selMode)
-                    _miniBtn(
-                      icon: Lz.listChecks,
-                      label: '多选',
-                      color: C.brand,
-                      onTap: () => setState(() => _selMode = true),
-                    )
-                  else ...[
+              // ★ 1228：工具条改为横向滚动 —— 多选模式下有 8~9 个按钮，
+              //   原来用 Row + Spacer 直接溢出（黄黑条 / 按钮挤成一团点不中）
+              SizedBox(
+                height: 34,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: EdgeInsets.zero,
+                  children: [
                     _miniBtn(
                       icon: Lz.wand2,
-                      label: '补全选中(${_sel.length})',
+                      label: _filling ? '补全中…' : '一键补全',
                       color: C.success,
-                      onTap: (_filling || _sel.isEmpty)
-                          ? null
-                          : () => _fill(ids: _sel.toList()),
+                      onTap: _filling ? null : _confirmFillAll,
                     ),
                     const SizedBox(width: 8),
-                    _miniBtn(
-                      icon: Lz.shapes,
-                      label: '设分类',
-                      color: C.violet,
-                      onTap: _sel.isEmpty
-                          ? null
-                          : () => _batchSetCat(_sel.toList()),
-                    ),
-                    const SizedBox(width: 8),
-                    _miniBtn(
-                      icon: Lz.crown,
-                      label: '设会员',
-                      color: C.gold,
-                      onTap: _sel.isEmpty
-                          ? null
-                          : () => _batchSetVip(_sel.toList()),
-                    ),
-                    const SizedBox(width: 8),
-                    _miniBtn(
-                      icon: Lz.arrowUpToLine,
-                      label: '置顶',
-                      color: C.gold,
-                      onTap: _sel.isEmpty
-                          ? null
-                          : () => _batchTop(_sel.toList()),
-                    ),
-                    const SizedBox(width: 8),
-                    _miniBtn(
-                      icon: Lz.languages,
-                      label: '打开方式',
-                      color: C.cyan,
-                      onTap: _sel.isEmpty
-                          ? null
-                          : () => _batchSetUrlType(_sel.toList()),
-                    ),
-                    const SizedBox(width: 8),
-                    _miniBtn(
-                      icon: Lz.trash,
-                      label: '删除',
-                      color: C.danger,
-                      onTap: _sel.isEmpty
-                          ? null
-                          : () => _batchDelete(_sel.toList()),
-                    ),
-                    const SizedBox(width: 8),
-                    _miniBtn(
-                      icon: Icons.select_all_rounded,
-                      label: _sel.isNotEmpty && _sel.length == _list.length
-                          ? '取消全选'
-                          : '全选',
-                      color: C.cyan,
-                      onTap: () => setState(() {
-                        if (_sel.isNotEmpty && _sel.length == _list.length) {
+                    if (!_selMode)
+                      _miniBtn(
+                        icon: Lz.listChecks,
+                        label: '多选',
+                        color: C.brand,
+                        onTap: () => setState(() => _selMode = true),
+                      )
+                    else ...[
+                      _miniBtn(
+                        icon: Icons.select_all_rounded,
+                        label: _sel.isNotEmpty && _sel.length == _list.length
+                            ? '取消全选'
+                            : '全选',
+                        color: C.cyan,
+                        onTap: () => setState(() {
+                          if (_sel.isNotEmpty && _sel.length == _list.length) {
+                            _sel.clear();
+                          } else {
+                            _sel.clear();
+                            _sel.addAll(
+                              _list
+                                  .map((a) => int.tryParse('${a['id']}') ?? 0)
+                                  .where((v) => v > 0),
+                            );
+                          }
+                        }),
+                      ),
+                      const SizedBox(width: 8),
+                      _miniBtn(
+                        icon: Lz.wand2,
+                        label: '补全选中${_sel.isEmpty ? '' : '(${_sel.length})'}',
+                        color: C.success,
+                        onTap: (_filling || _sel.isEmpty)
+                            ? null
+                            : () => _fill(ids: _sel.toList()),
+                      ),
+                      const SizedBox(width: 8),
+                      _miniBtn(
+                        icon: Lz.shapes,
+                        label: '设分类',
+                        color: C.violet,
+                        onTap: _sel.isEmpty
+                            ? null
+                            : () => _batchSetCat(_sel.toList()),
+                      ),
+                      const SizedBox(width: 8),
+                      _miniBtn(
+                        icon: Lz.crown,
+                        label: '设会员',
+                        color: C.gold,
+                        onTap: _sel.isEmpty
+                            ? null
+                            : () => _batchSetVip(_sel.toList()),
+                      ),
+                      const SizedBox(width: 8),
+                      _miniBtn(
+                        icon: Lz.arrowUpToLine,
+                        label: '置顶',
+                        color: C.gold,
+                        onTap: _sel.isEmpty
+                            ? null
+                            : () => _batchTop(_sel.toList()),
+                      ),
+                      const SizedBox(width: 8),
+                      _miniBtn(
+                        icon: Lz.languages,
+                        label: '打开方式',
+                        color: C.cyan,
+                        onTap: _sel.isEmpty
+                            ? null
+                            : () => _batchSetUrlType(_sel.toList()),
+                      ),
+                      const SizedBox(width: 8),
+                      _miniBtn(
+                        icon: Lz.trash,
+                        label: '删除',
+                        color: C.danger,
+                        onTap: _sel.isEmpty
+                            ? null
+                            : () => _batchDelete(_sel.toList()),
+                      ),
+                      const SizedBox(width: 8),
+                      _miniBtn(
+                        icon: Lz.x,
+                        label: '退出多选',
+                        color: C.danger,
+                        onTap: () => setState(() {
+                          _selMode = false;
                           _sel.clear();
-                        } else {
-                          _sel.clear();
-                          _sel.addAll(
-                            _list
-                                .map((a) => int.tryParse('${a['id']}') ?? 0)
-                                .where((v) => v > 0),
-                          );
-                        }
-                      }),
-                    ),
-                    const SizedBox(width: 8),
-                    _miniBtn(
-                      icon: Lz.x,
-                      label: '取消',
-                      color: C.danger,
-                      onTap: () => setState(() {
-                        _selMode = false;
-                        _sel.clear();
-                      }),
-                    ),
+                        }),
+                      ),
+                    ],
                   ],
-                  const Spacer(),
-                  if (_selMode && _sel.isNotEmpty)
-                    Text(
-                      '已选 ${_sel.length}',
-                      style: Ty.tiny.copyWith(color: context.t3),
-                    ),
-                ],
+                ),
               ),
             ],
           ),
@@ -881,6 +1061,14 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
                         margin: const EdgeInsets.only(bottom: 8),
                         padding: const EdgeInsets.all(12),
                         onTap: _selMode ? () => _toggleSel(aid) : null,
+                        // ★ 1228：长按进入多选并勾上这条（原来只能点工具栏「多选」再逐条点）
+                        onLongPress: _selMode
+                            ? null
+                            : () => setState(() {
+                                  _selMode = true;
+                                  _sel.clear();
+                                  if (aid > 0) _sel.add(aid);
+                                }),
                         child: Row(
                           children: [
                             if (_selMode) ...[
@@ -1857,4 +2045,112 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
     _editCtrls.clear();
   }
 
+}
+
+/// ★ 1228：弹窗里的「可补全字段」小标签（图标 + 名称）
+class _FillFieldChip extends StatelessWidget {
+  const _FillFieldChip(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: C.success.withAlpha(20),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: C.success.withAlpha(70), width: 1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: C.success),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: C.success,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// ★ 1228：弹窗里「二选一」的卡片选项（替代裸 RadioListTile，视觉上更成块）
+class _FillChoiceCard<T> extends StatelessWidget {
+  const _FillChoiceCard({
+    required this.value,
+    required this.groupValue,
+    required this.onChanged,
+    required this.icon,
+    required this.color,
+    required this.title,
+    this.subtitle,
+  });
+
+  final T value;
+  final T groupValue;
+  final ValueChanged<T?> onChanged;
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = value == groupValue;
+    return AppPressable(
+      onTap: () => onChanged(value),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        decoration: BoxDecoration(
+          color: selected ? color.withAlpha(22) : context.t3.withAlpha(12),
+          borderRadius: BorderRadius.circular(R.md),
+          border: Border.all(
+            color: selected ? color.withAlpha(150) : context.t3.withAlpha(40),
+            width: selected ? 1.4 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: selected ? color : context.t3),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: Ty.h3.copyWith(
+                      fontSize: 14,
+                      color: selected ? context.t1 : context.t2,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      style: Ty.tiny.copyWith(color: context.t3),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Icon(
+              selected ? Lz.checkCircle : Lz.circle,
+              size: 19,
+              color: selected ? color : context.t3.withAlpha(120),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
