@@ -823,32 +823,42 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
   }) {
     final enabled = onTap != null;
     final fg = enabled ? color : context.t3;
-    return AppPressable(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          color: enabled ? color.withAlpha(24) : context.t3.withAlpha(12),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: enabled ? color.withAlpha(110) : Colors.transparent,
-            width: 1.2,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 15, color: fg),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: fg,
-              ),
+    // ★ 1228b：用 InkWell 而不是 AppPressable（GestureDetector）——
+    //   GestureDetector 的 Tap 会在「按下」就先拿下手势竞技场，放进横向滚动条里
+    //   会把拖动吃掉（表现为滑不动）。InkWell 的 tap 等抬手才判定，
+    //   横向拖动会正确让给 Scrollable。关掉水波纹（transparent）保留原胶囊外观。
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: Colors.transparent,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: enabled ? color.withAlpha(24) : context.t3.withAlpha(12),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: enabled ? color.withAlpha(110) : Colors.transparent,
+              width: 1.2,
             ),
-          ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: fg),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: fg,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -920,114 +930,121 @@ class _AdminAppsTabState extends State<AdminAppsTab> {
                 ],
               ),
               const SizedBox(height: 9),
-              // ★ 1228：工具条改为横向滚动 —— 多选模式下有 8~9 个按钮，
-              //   原来用 Row + Spacer 直接溢出（黄黑条 / 按钮挤成一团点不中）
+              // ★ 1228b：工具条横向滚动 —— 多选模式下有 8~9 个按钮。
+              //   踩坑：ListView 直接挂在 GestureDetector(AppPressable) 里时，
+              //   子项的按下先被 Tap 竞争拿下，横向拖动被吃掉 → 滑不动。
+              //   改成 SingleChildScrollView + Row，并配合 _miniBtn 的修复。
+              //   + 高度用 SizedBox(height: 40) 包住，保证每颗胶囊完整显示不裁边。
               SizedBox(
-                height: 34,
-                child: ListView(
+                height: 40,
+                child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
+                  physics: const ClampingScrollPhysics(),
                   padding: EdgeInsets.zero,
-                  children: [
-                    _miniBtn(
-                      icon: Lz.wand2,
-                      label: _filling ? '补全中…' : '一键补全',
-                      color: C.success,
-                      onTap: _filling ? null : _confirmFillAll,
-                    ),
-                    const SizedBox(width: 8),
-                    if (!_selMode)
-                      _miniBtn(
-                        icon: Lz.listChecks,
-                        label: '多选',
-                        color: C.brand,
-                        onTap: () => setState(() => _selMode = true),
-                      )
-                    else ...[
-                      _miniBtn(
-                        icon: Icons.select_all_rounded,
-                        label: _sel.isNotEmpty && _sel.length == _list.length
-                            ? '取消全选'
-                            : '全选',
-                        color: C.cyan,
-                        onTap: () => setState(() {
-                          if (_sel.isNotEmpty && _sel.length == _list.length) {
-                            _sel.clear();
-                          } else {
-                            _sel.clear();
-                            _sel.addAll(
-                              _list
-                                  .map((a) => int.tryParse('${a['id']}') ?? 0)
-                                  .where((v) => v > 0),
-                            );
-                          }
-                        }),
-                      ),
-                      const SizedBox(width: 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
                       _miniBtn(
                         icon: Lz.wand2,
-                        label: '补全选中${_sel.isEmpty ? '' : '(${_sel.length})'}',
+                        label: _filling ? '补全中…' : '一键补全',
                         color: C.success,
-                        onTap: (_filling || _sel.isEmpty)
-                            ? null
-                            : () => _fill(ids: _sel.toList()),
+                        onTap: _filling ? null : _confirmFillAll,
                       ),
                       const SizedBox(width: 8),
-                      _miniBtn(
-                        icon: Lz.shapes,
-                        label: '设分类',
-                        color: C.violet,
-                        onTap: _sel.isEmpty
-                            ? null
-                            : () => _batchSetCat(_sel.toList()),
-                      ),
-                      const SizedBox(width: 8),
-                      _miniBtn(
-                        icon: Lz.crown,
-                        label: '设会员',
-                        color: C.gold,
-                        onTap: _sel.isEmpty
-                            ? null
-                            : () => _batchSetVip(_sel.toList()),
-                      ),
-                      const SizedBox(width: 8),
-                      _miniBtn(
-                        icon: Lz.arrowUpToLine,
-                        label: '置顶',
-                        color: C.gold,
-                        onTap: _sel.isEmpty
-                            ? null
-                            : () => _batchTop(_sel.toList()),
-                      ),
-                      const SizedBox(width: 8),
-                      _miniBtn(
-                        icon: Lz.languages,
-                        label: '打开方式',
-                        color: C.cyan,
-                        onTap: _sel.isEmpty
-                            ? null
-                            : () => _batchSetUrlType(_sel.toList()),
-                      ),
-                      const SizedBox(width: 8),
-                      _miniBtn(
-                        icon: Lz.trash,
-                        label: '删除',
-                        color: C.danger,
-                        onTap: _sel.isEmpty
-                            ? null
-                            : () => _batchDelete(_sel.toList()),
-                      ),
-                      const SizedBox(width: 8),
-                      _miniBtn(
-                        icon: Lz.x,
-                        label: '退出多选',
-                        color: C.danger,
-                        onTap: () => setState(() {
-                          _selMode = false;
-                          _sel.clear();
-                        }),
-                      ),
+                      if (!_selMode)
+                        _miniBtn(
+                          icon: Lz.listChecks,
+                          label: '多选',
+                          color: C.brand,
+                          onTap: () => setState(() => _selMode = true),
+                        )
+                      else ...[
+                        _miniBtn(
+                          icon: Icons.select_all_rounded,
+                          label: _sel.isNotEmpty && _sel.length == _list.length
+                              ? '取消全选'
+                              : '全选',
+                          color: C.cyan,
+                          onTap: () => setState(() {
+                            if (_sel.isNotEmpty && _sel.length == _list.length) {
+                              _sel.clear();
+                            } else {
+                              _sel.clear();
+                              _sel.addAll(
+                                _list
+                                    .map((a) => int.tryParse('${a['id']}') ?? 0)
+                                    .where((v) => v > 0),
+                              );
+                            }
+                          }),
+                        ),
+                        const SizedBox(width: 8),
+                        _miniBtn(
+                          icon: Lz.wand2,
+                          label: '补全选中${_sel.isEmpty ? '' : '(${_sel.length})'}',
+                          color: C.success,
+                          onTap: (_filling || _sel.isEmpty)
+                              ? null
+                              : () => _fill(ids: _sel.toList()),
+                        ),
+                        const SizedBox(width: 8),
+                        _miniBtn(
+                          icon: Lz.shapes,
+                          label: '设分类',
+                          color: C.violet,
+                          onTap: _sel.isEmpty
+                              ? null
+                              : () => _batchSetCat(_sel.toList()),
+                        ),
+                        const SizedBox(width: 8),
+                        _miniBtn(
+                          icon: Lz.crown,
+                          label: '设会员',
+                          color: C.gold,
+                          onTap: _sel.isEmpty
+                              ? null
+                              : () => _batchSetVip(_sel.toList()),
+                        ),
+                        const SizedBox(width: 8),
+                        _miniBtn(
+                          icon: Lz.arrowUpToLine,
+                          label: '置顶',
+                          color: C.gold,
+                          onTap: _sel.isEmpty
+                              ? null
+                              : () => _batchTop(_sel.toList()),
+                        ),
+                        const SizedBox(width: 8),
+                        _miniBtn(
+                          icon: Lz.languages,
+                          label: '打开方式',
+                          color: C.cyan,
+                          onTap: _sel.isEmpty
+                              ? null
+                              : () => _batchSetUrlType(_sel.toList()),
+                        ),
+                        const SizedBox(width: 8),
+                        _miniBtn(
+                          icon: Lz.trash,
+                          label: '删除',
+                          color: C.danger,
+                          onTap: _sel.isEmpty
+                              ? null
+                              : () => _batchDelete(_sel.toList()),
+                        ),
+                        const SizedBox(width: 8),
+                        _miniBtn(
+                          icon: Lz.x,
+                          label: '退出多选',
+                          color: C.danger,
+                          onTap: () => setState(() {
+                            _selMode = false;
+                            _sel.clear();
+                          }),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ],
