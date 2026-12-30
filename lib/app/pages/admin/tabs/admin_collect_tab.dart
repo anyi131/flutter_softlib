@@ -1919,6 +1919,33 @@ class _AdminCollectTabState extends State<AdminCollectTab>
     // 导入前让用户确认/修改数据（对应需求 #10）
     final edited = await _editBeforeImport(items);
     if (edited == null || edited.isEmpty) return;
+    // ★ 1230：库里已存在的同名软件（可更新）之前被服务端当「已存在」丢弃 ——
+    //   原因：collectImport 没传 update_existing（默认 0）→ 服务端走「跳过已存在」分支
+    //   → 返回 added=0 / skipped=N（全是「已存在」）。
+    //   _results 里没有 in_lib/update_flag（那是列表 _items 上的标注），
+    //   而且 _items 可能已经翻页换了内容 → 直接问服务端要一次标注，最可靠。
+    var hasUpdatable = false;
+    try {
+      final chk = await _svc.collectCheck(
+        edited
+            .map(
+              (e) => {
+                'name': '${e['name'] ?? ''}',
+                'version': '${e['version'] ?? ''}',
+              },
+            )
+            .toList(),
+      );
+      final list = (chk['items'] as List?) ?? const [];
+      for (final raw in list) {
+        if (raw is Map && '${raw['update_flag'] ?? ''}' == 'updatable') {
+          hasUpdatable = true;
+          break;
+        }
+      }
+    } catch (_) {
+      // 检测失败就按普通导入走（不会更新，但不会报错）
+    }
     try {
       final r = await _svc.collectImport(
         edited,
@@ -1926,8 +1953,15 @@ class _AdminCollectTabState extends State<AdminCollectTab>
         isVip: batch['is_vip'] as int?,
         vipPrice: batch['vip_price'] as String?,
         autoCat: batch['auto_cat'] == true, // ★ 1109 按名称自动分类
+        updateExisting: hasUpdatable,
       );
-      ToastUtil.success('已导入 ${r['added']} 条，跳过重复 ${r['skipped']} 条');
+      final added = r['added'] ?? 0;
+      final skipped = r['skipped'] ?? 0;
+      final updated = r['updated'] ?? 0;
+      ToastUtil.success(
+        '已导入 $added 条，跳过重复 $skipped 条' +
+            (updated > 0 ? '，已用新包更新 $updated 条' : ''),
+      );
       // 导入前有两次弹窗 await，用户可能已离开本页
       if (!mounted) return;
       setState(() {
