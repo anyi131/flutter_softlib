@@ -134,6 +134,14 @@ class AppDownloadLogic extends GetxController {
     final now = DateTime.now();
     for (final t in tasks) {
       if (t.status == DownloadTaskStatus.running) {
+        // ★ v332：progress 已满 100 → 字节已收完，只是引擎还在收尾（写盘/校验/改状态），
+        //   不是「线路断流」。以前这里照样计时 20s → 误报 DL_STALL，还因为 *100 显示成
+        //   「停在 10000%」。进度满就重置计时并跳过。
+        if (t.progress >= 100) {
+          _stallSince[t.taskId] = now;
+          _lastProgress[t.taskId] = 100;
+          continue;
+        }
         final prev = _lastProgress[t.taskId];
         if (prev == null || t.progress.toDouble() > prev) {
           // 进度还在走（或首次见到）→ 重置计时
@@ -161,7 +169,9 @@ class AppDownloadLogic extends GetxController {
                 errCode: 'DL_STALL',
                 progress: 0,
                 error:
-                    '[下载卡住] 任务 ${secs}s 停在 ${((t.progress) * 100).floor()}% 无增长（线路断流）',
+                    // ★ v332：flutter_downloader 的 progress 本身就是 0~100 的整数，
+                    //   再 *100 会显示成「停在 10000%」（用户截图里的那个数）。
+                    '[下载卡住] 任务 ${secs}s 停在 ${t.progress}% 无增长（线路断流）',
               )
               .ignore();
         }
