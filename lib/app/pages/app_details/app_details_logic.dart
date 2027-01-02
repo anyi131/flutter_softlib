@@ -1435,7 +1435,7 @@ class AppDetailsLogic extends GetxController {
             SoftService.reportLogStatic(
               tag: 'dl',
               error:
-                  '[stall] 界面停在 ${(t0.progress * 100).toStringAsFixed(1)}% 12s 无变化（仅记录，不干预）',
+                  '[stall] 界面停在 ${t0.progress.toStringAsFixed(1)}% 12s 无变化（仅记录，不干预）',
             ).ignore();
           }
         }
