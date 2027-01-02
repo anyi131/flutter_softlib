@@ -1160,10 +1160,16 @@ class AppDetailsLogic extends GetxController {
         ResolveOverlay.stage('本地解析中…');
         try {
           SoftService.lastParseChannel = '';
-          parseUrl = await LzyLocalParser.parse(target);
+          // ★ v332：给本地解析加外层超时（resolveLzy 里本来就有 .timeout(12s)，
+          //   这里原来没有 —— 3 步各 20s 超时，最坏能让「本地解析中…」卡 60 秒）
+          parseUrl = await LzyLocalParser.parse(
+            target,
+          ).timeout(const Duration(seconds: 12));
           if (parseUrl != null && parseUrl.isNotEmpty) {
             SoftService.lastParseChannel = 'local';
           }
+        } on TimeoutException {
+          LzyLocalParser.lastError = '本地解析超时';
         } catch (e) {
           logger.e('[local-parse] $e');
         }

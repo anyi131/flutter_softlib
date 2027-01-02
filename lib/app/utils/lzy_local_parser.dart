@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -28,6 +29,12 @@ class LzyLocalParser {
   /// 解析结果：成功返回直链；失败返回 null，并把原因写到 [lastError]
   static String lastError = '';
 
+  /// ★ v332：记录最后一次 HTTP 层的失败原因（超时/连接错误/非 200 状态），
+  ///   供「未从下载页解析出真实地址」这类笼统错误补充诊断信息。
+  ///   以前 `_get` 的 catch 全吞掉 → 后台只看到一句「未从下载页解析出真实地址」，
+  ///   分不清是超时、被风控还是页面改版（11:24:11 那次就是这样查不出原因）。
+  static String _lastHttpNote = '';
+
   static bool isLzyUrl(String url) {
     final u = url.toLowerCase();
     return u.contains('lanzou') ||
@@ -37,6 +44,7 @@ class LzyLocalParser {
 
   static Future<String?> parse(String shareUrl) async {
     lastError = '';
+    _lastHttpNote = ''; // ★ v332：每次解析都重置，避免带上一次的诊断信息
     try {
       final p = Uri.tryParse(shareUrl);
       if (p == null || p.host.isEmpty) {
@@ -136,7 +144,11 @@ class LzyLocalParser {
               return null;
             }
           }
-          lastError = '未从下载页解析出真实地址';
+          // ★ v332：把 HTTP 层的失败原因带出来（超时 / 连接失败 / HTTP 499 等），
+          //   否则后台只能看到一句「未从下载页解析出真实地址」没法定位。
+          lastError = _lastHttpNote.isEmpty
+              ? '未从下载页解析出真实地址'
+              : '未从下载页解析出真实地址（$_lastHttpNote）';
           return null;
         }
         if (direct != null) return direct.group(1);
@@ -297,9 +309,17 @@ class LzyLocalParser {
       );
       req.headers.set('Accept-Language', 'zh-CN,zh;q=0.9');
       final res = await req.close().timeout(const Duration(seconds: 20));
+      // ★ v332：非 200 也记一笔（302 等正常重定向已由 HttpClient 跟随）
+      if (res.statusCode != 200) {
+        _lastHttpNote = 'HTTP ${res.statusCode}';
+      }
       final body = await res.transform(utf8.decoder).join();
       return body;
-    } catch (_) {
+    } catch (e) {
+      // ★ v332：不再静默吞掉 —— 记下异常类型（超时 / 连接失败 / 其他）
+      _lastHttpNote = e is TimeoutException
+          ? '请求超时'
+          : (e is SocketException ? '连接失败' : '${e.runtimeType}');
       return null;
     } finally {
       c.close();
@@ -365,9 +385,12 @@ class LzyLocalParser {
   }
 
   static Future<HttpClient> _client() async {
+    // ★ v332 安全：删掉 badCertificateCallback —— 原来写死 `=> true` 等于
+    //   完全不校验证书（全项目 1127 那批安全修复唯一漏掉的一处）。
+    //   实测 lanzouw.com / lanosso.com 证书都由 GlobalSign 正常签发，
+    //   不需要放宽校验；中间人替换直链的风险没必要承担。
     final c = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15)
-      ..badCertificateCallback = (cert, host, port) => true;
+      ..connectionTimeout = const Duration(seconds: 15);
     return c;
   }
 
