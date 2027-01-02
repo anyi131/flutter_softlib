@@ -39,6 +39,7 @@ import '../../api/user_service.dart';
 import '../../utils/apk_installer.dart';
 import '../../utils/download_dir.dart';
 import '../../utils/dl_engine.dart';
+import '../../utils/download_events.dart';
 import '../../utils/lzy_local_parser.dart';
 import '../../utils/jump_util.dart';
 import '../../utils/toast_util.dart';
@@ -75,7 +76,14 @@ class AppDetailsLogic extends GetxController {
   ReceivePort port = ReceivePort();
   late DownloadTaskDao downloadTaskDao;
   DownloadTask? downloadTask;
-  String? taskId;
+  String? _taskId;
+  String? get taskId => _taskId;
+  /// ★ v332：taskId 是页面状态的「唯一真相」，这里设置时同步静态镜像
+  ///   （DownloadEvents 判断某条下载事件是否由本页接管时要用）。
+  set taskId(String? v) {
+    _taskId = v;
+    detailTaskId = v;
+  }
   Timer? _progressTimer;
 
   /// ★ 需求1（防乱闪）状态去抖：
@@ -97,6 +105,16 @@ class AppDetailsLogic extends GetxController {
   static const String phaseDownloading = 'downloading';
   static const String phaseDone = 'done';
   String _uiPhase = phaseIdle;
+
+  /// ★ v332：详情页是否已接管下载完成处理（供 DownloadEvents 判断要不要补动作）。
+  ///   onInit 置 true、onClose 置 false —— 比 Get.isRegistered 更准
+  ///   （lazyPut 注册的控制器退出路由后 isRegistered 仍可能为 true）。
+  static bool detailPageActive = false;
+
+  /// ★ v332：本页正在跟的 taskId（getter，自动跟实例的 taskId 同步）。
+  ///   DownloadEvents 用它判断「这条事件页面会不会处理」：
+  ///   不匹配时页面会 return 掉 → 得由全局兜底。
+  static String? detailTaskId;
   /// 1109n：显示进度改成 double（0..100，一位小数）。
   ///   下载器只给 int 百分比（1% 一格，92MB 文件在 288KB/s 下 3.2 秒才跳一格），
   ///   所以这里用「已下载文件字节 / 总字节」算真实进度，UI 才能流畅爬。
@@ -130,11 +148,22 @@ class AppDetailsLogic extends GetxController {
       'app_details_downloader_send_port',
     );
     send?.send([id, status, progress]);
+    // ★ v332：同时转发给全局监听端口（详情页不在时由它补通知/上报）。
+    //   详情页 onInit 里会再次 registerCallback（覆盖 main 的注册），
+    //   所以转发必须写在这里，两条路才都通。
+    try {
+      final SendPort? g = IsolateNameServer.lookupPortByName(
+        DownloadEvents.portName,
+      );
+      g?.send([id, status, progress]);
+    } catch (_) {}
   }
 
   @override
   void onInit() {
     super.onInit();
+    // ★ v332：本页存活期间由页面自己处理下载完成（弹窗/通知/上报）
+    detailPageActive = true;
     // ★ 修复：后台切换「软件详情页模板」不生效 ——
     //   服务端下发的 ui_config.home.detail_style 之前没有任何地方应用到
     //   AppStyleController.detailStyle，详情页永远落在默认分支。
@@ -171,7 +200,18 @@ class AppDetailsLogic extends GetxController {
           getTaskInfo();
           return;
         }
-        if (id.isNotEmpty && id != taskId) return;
+        if (id.isNotEmpty && id != taskId) {
+          // ★ v332：不是本页的任务 → 本页不管它。
+          //   但这条事件可能属于「别的软件在后台下载」→ 转交全局监听补齐
+          //   （否则完成/失败没有任何人处理）。
+          try {
+            final SendPort? g = IsolateNameServer.lookupPortByName(
+              DownloadEvents.portName,
+            );
+            g?.send([id, status, prog]);
+          } catch (_) {}
+          return;
+        }
         // ★ v331r：回调自带 progress——先实时刷新显示（不等 DB 查询），
         //   彻底解决进度条滞后/不实时
         if (status == 2 /* running */ && prog > _shownProgress) {
@@ -2268,6 +2308,9 @@ class AppDetailsLogic extends GetxController {
   /// 这就是「下载完成后进度不动」「重进详情页进度乱跳」的结构性原因。
   @override
   void onClose() {
+    // ★ v332：本页已退出 → 下载完成交给 DownloadEvents 全局监听处理
+    detailPageActive = false;
+    detailTaskId = null;
     try {
       _progressTimer?.cancel();
       _progressTimer = null;

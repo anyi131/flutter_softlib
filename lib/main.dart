@@ -17,6 +17,7 @@ import 'package:flutter_downloader/flutter_downloader.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:flutter_softlib/app/debug/self_check.dart';
 import 'package:flutter_softlib/app/utils/dl_engine.dart';
+import 'package:flutter_softlib/app/utils/download_events.dart';
 import 'package:flutter_softlib/app/pages/app_details/app_details_logic.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_softlib/app/database/database.dart';
@@ -235,8 +236,23 @@ Future<void> _initializeServices() async {
   await Tokens.load(); // ★ 1107g 主题令牌（失败用默认值）
   // ★ 1101 开源批二：系统通知栏（下载完成提醒），失败静默
   await SysNotify.init();
+  // ★ v332：全局下载事件监听（详情页不在时也能收到完成/失败）
+  //   · 端口名与详情页不同（IsolateNameServer 一个名字只能绑一个端口）
+  //   · 回调统一走 DownloadEvents.callback（它同时转发给详情页端口）
+  //   · 放在 SysNotify.init 之后，保证「不在详情页时」能补发系统通知
+  DownloadEvents.init();
+  FlutterDownloader.registerCallback(DownloadEvents.callback);
   // 初始化数据库
   Get.put<AppDatabase>(AppDatabase(), permanent: true);
+  // ★ v332：给全局下载监听注入数据库（用于 后台完成/失败 时反查 taskId→appId）
+  DownloadEvents.database = () {
+    try {
+      if (!Get.isRegistered<AppDatabase>()) return null;
+      return Get.find<AppDatabase>();
+    } catch (_) {
+      return null;
+    }
+  };
   // 初始化HTTP服务
   Get.lazyPut(() => HttpApi(_createDioInstance()));
   // 恢复登录态（读取本地 token + 用户资料）
