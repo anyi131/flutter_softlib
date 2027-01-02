@@ -164,6 +164,9 @@ class AppDetailsLogic extends GetxController {
     super.onInit();
     // ★ v332：本页存活期间由页面自己处理下载完成（弹窗/通知/上报）
     detailPageActive = true;
+    // 新页面刚进来还没拿到 taskId（getTaskInfo 是异步的）→ 先清掉旧值，
+    // 避免把上一页的 taskId 当成「本页接管的任务」
+    detailTaskId = null;
     // ★ 修复：后台切换「软件详情页模板」不生效 ——
     //   服务端下发的 ui_config.home.detail_style 之前没有任何地方应用到
     //   AppStyleController.detailStyle，详情页永远落在默认分支。
