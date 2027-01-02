@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/services.dart' as svc;
 import 'package:flutter_downloader/flutter_downloader.dart';
 
 import '../api/soft_service.dart';
@@ -46,8 +46,8 @@ class DownloadEvents {
     if (_ready) return;
     _ready = true;
     try {
-      IsolateNameServer.removePortNameMapping(portName);
-      IsolateNameServer.registerPortWithName(_port.sendPort, portName);
+      svc.IsolateNameServer.removePortNameMapping(portName);
+      svc.IsolateNameServer.registerPortWithName(_port.sendPort, portName);
       _port.listen(_onEvent);
     } catch (e) {
       debugPrint('[DownloadEvents] init: $e');
@@ -59,13 +59,13 @@ class DownloadEvents {
   @pragma('vm:entry-point')
   static void callback(String id, int status, int progress) {
     try {
-      final SendPort? s1 = IsolateNameServer.lookupPortByName(
+      final SendPort? s1 = svc.IsolateNameServer.lookupPortByName(
         'app_details_downloader_send_port',
       );
       s1?.send([id, status, progress]);
     } catch (_) {}
     try {
-      final SendPort? s2 = IsolateNameServer.lookupPortByName(portName);
+      final SendPort? s2 = svc.IsolateNameServer.lookupPortByName(portName);
       s2?.send([id, status, progress]);
     } catch (_) {}
   }
